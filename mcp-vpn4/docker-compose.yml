@@ -1,0 +1,37 @@
+# MCPJungle dashboard (enterprise) exposed at mcp.hangocthanh.io.vn behind a
+# DEDICATED Google oauth2-proxy. Isolation note: this gate is its OWN container
+# with its OWN cookie/whitelist scope (mcp.*), so a Portainer login never bleeds
+# here and vice versa. It joins the shared `edge` network only so caddy-edge can
+# resolve it by name; the sensitive upstream (the dashboard, which has NO auth of
+# its own) is NOT on any docker network -- Caddy reaches it over the host mTLS
+# bridge 172.31.250.34:18764. Reuses the SAME Google OAuth client as Portainer
+# (client id/secret via GitHub Secrets); only the cookie secret is distinct.
+services:
+  mcp-oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.6.0
+    container_name: mcp-oauth2-proxy
+    restart: unless-stopped
+    command:
+      - --provider=google
+      - --http-address=0.0.0.0:4180
+      - --reverse-proxy=true
+      - --set-xauthrequest=true
+      - --upstream=static://200
+      - --email-domain=*
+      - --authenticated-emails-file=/etc/oauth2-proxy/allowed-emails.txt
+      - --redirect-url=https://mcp.hangocthanh.io.vn/oauth2/callback
+      - --whitelist-domain=mcp.hangocthanh.io.vn
+      - --cookie-domain=mcp.hangocthanh.io.vn
+      - --cookie-secure=true
+    env_file:
+      - path: ./secrets/oauth2.env
+        required: false
+    volumes:
+      - ./allowed-emails.txt:/etc/oauth2-proxy/allowed-emails.txt:ro
+    networks:
+      - edge
+
+networks:
+  edge:
+    external: true
+    name: edge
