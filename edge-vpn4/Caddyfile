@@ -245,3 +245,45 @@ https://ai.hangocthanh.io.vn:8454 {
     }
   }
 }
+
+# ---- MCPJungle dashboard (enterprise) sau SSO Google ----
+# Gate /oauth2/* -> mcp-oauth2-proxy; moi request khac phai qua forward_auth.
+# Upstream la cau mTLS tren CT104 (172.31.250.34:18764 -> dashboard 127.0.0.1:8090),
+# dung CHUNG client cert harness nhu aiops. Dashboard khong co auth rieng -> BAT
+# BUOC nam sau oauth2-proxy.
+https://mcp.hangocthanh.io.vn:8455 {
+  tls {
+    issuer acme {
+      disable_http_challenge
+    }
+  }
+  handle /oauth2/* {
+    reverse_proxy mcp-oauth2-proxy:4180 {
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-Uri {uri}
+    }
+  }
+  handle {
+    route {
+      forward_auth mcp-oauth2-proxy:4180 {
+        uri /oauth2/auth
+        copy_headers X-Auth-Request-Email X-Auth-Request-User
+        @unauth status 401
+        handle_response @unauth {
+          redir * /oauth2/start?rd={http.request.uri}
+        }
+      }
+      reverse_proxy https://172.31.250.34:18764 {
+        transport http {
+          tls_trust_pool file /etc/caddy/harness/ca.crt
+          tls_server_name ct104-harness.internal
+          tls_client_auth /etc/caddy/harness/client.crt /etc/caddy/harness/client.key
+        }
+      }
+    }
+  }
+  log {
+    output stdout
+    format json
+  }
+}

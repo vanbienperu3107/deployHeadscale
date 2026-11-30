@@ -96,11 +96,16 @@ docker run --rm \
 # `caddy validate` provisions reverse_proxy transport modules but must not
 # require production backends.  Map every config backend to loopback inside the
 # one-shot validation container, matching the existing CI's isolated preflight.
+HARNESS_STUB=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=validate" -keyout "$HARNESS_STUB/client.key" -out "$HARNESS_STUB/client.crt" >/dev/null 2>&1
+cp "$HARNESS_STUB/client.crt" "$HARNESS_STUB/ca.crt"
 docker run --rm \
   --add-host cliproxy:127.0.0.1 \
   --add-host portainer:127.0.0.1 \
   --add-host portainer-oauth2-proxy:127.0.0.1 \
   --add-host opencode-server:127.0.0.1 \
+  --add-host mcp-oauth2-proxy:127.0.0.1 \
+  -v "$HARNESS_STUB:/etc/caddy/harness:ro" \
   -v "$ROOT/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
 

@@ -178,11 +178,15 @@ jobs:
         run: |
           # Caddy's config preflight must remain local: give each named upstream
           # a loopback-only placeholder instead of resolving a live vpn4 service.
+          STUB=$(mktemp -d)
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=validate" -keyout "$STUB/client.key" -out "$STUB/client.crt" >/dev/null 2>&1
+          cp "$STUB/client.crt" "$STUB/ca.crt"
           docker run --rm \
             --add-host cliproxy:127.0.0.1 \
             --add-host portainer:127.0.0.1 \
             --add-host portainer-oauth2-proxy:127.0.0.1 \
-            --add-host opencode-server:127.0.0.1 \
+            --add-host opencode-server:127.0.0.1 --add-host mcp-oauth2-proxy:127.0.0.1 \
+            -v "$STUB:/etc/caddy/harness:ro" \
             -v "${{ github.workspace }}/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
 

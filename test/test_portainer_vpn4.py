@@ -282,7 +282,7 @@ def test_deploy_verifies_public_tls_isolation_and_existing_routes_after_edge_act
 
     status_url = "https://portainer.hangocthanh.io.vn/api/status"
     assert status_url in body
-    assert "-k" not in body
+    assert "-k" not in body.split()  # forbid `curl -k`; token match avoids openssl -keyout in the validate stub
     # Sau khi co cong SSO, 200 tu ben ngoai la DAU HIEU HONG: nghia la Portainer
     # tra loi truc tiep cho request chua dang nhap. Trang thai dung la 302 toi
     # /oauth2/start.
@@ -685,7 +685,7 @@ def test_rollback_verifies_the_retired_public_route_and_existing_route_boundarie
     assert "https://opencode.hangocthanh.io.vn/global/health" in body
     assert 'test "$OPENCODE_CODE" = "401"' in body
     assert "Authorization:" not in body
-    assert "-k" not in body
+    assert "-k" not in body.split()  # forbid `curl -k`; token match avoids openssl -keyout in the validate stub
 
 
 def test_rollback_recovers_original_routes_and_portainer_if_the_transaction_fails():
