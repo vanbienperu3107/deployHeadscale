@@ -7,6 +7,11 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Ep compose up du khong co thay doi derper (se ngat moi ket noi DERP)"
+        type: boolean
+        default: false
 
 concurrency:
   # Chung group 'deploy-vpn4-host' voi teardown-derp-vpn4-v2.yml (cung host
@@ -65,7 +70,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || '22' }}
-          envs: DEPLOY_PATH,REPO_URL,TS_AUTHKEY
+          envs: DEPLOY_PATH,REPO_URL,TS_AUTHKEY,FORCE
           script_stop: true
           command_timeout: 30m
           script: |
@@ -127,6 +132,27 @@ jobs:
             # edge-vpn4 dang giu cong 443). Thieu mang nay thi compose that bai.
             $SUDO docker network inspect edge >/dev/null 2>&1 || $SUDO docker network create edge
             cd "$DEPLOY_PATH/derp-vpn4"
+
+            # Chi chay compose up khi file derper THAT SU doi so voi lan deploy
+            # truoc. Ly do: 'compose up --build' van RECREATE derper o moi lan chay
+            # (label com.docker.compose.replace) du config-hash + image khong doi
+            # -> moi commit len main (ke ca chi sua Caddyfile) ngat MOI ket noi
+            # DERP, tailnet qua relay vpn4-lima + route ve homelab rot ~5 phut
+            # (su co 2026-11-30 21:19/21:20Z). Ep bang workflow_dispatch force=true.
+            MARKER="$DEPLOY_PATH/.derp-vpn4-deployed-sha"
+            NEW_SHA=$(git -C "$DEPLOY_PATH" rev-parse HEAD)
+            DERP_PATHS="derp-vpn4 derp-vpn3/Dockerfile.derper"
+            OLD_SHA=$(cat "$MARKER" 2>/dev/null || true)
+            if [ "${FORCE:-false}" != "true" ] && [ -n "$OLD_SHA" ] \
+               && git -C "$DEPLOY_PATH" cat-file -e "$OLD_SHA^{commit}" 2>/dev/null \
+               && git -C "$DEPLOY_PATH" diff --quiet "$OLD_SHA" "$NEW_SHA" -- $DERP_PATHS \
+               && [ "$($SUDO docker inspect -f '{{.State.Running}}' derper 2>/dev/null)" = "true" ]; then
+              echo "  Khong co thay doi derper tu ${OLD_SHA:0:7} -> BO QUA compose up (giu ket noi DERP)"
+              echo "$NEW_SHA" > "$MARKER"
+              exit 0
+            fi
+            echo "  Deploy derper: old=${OLD_SHA:-none} new=${NEW_SHA:0:7} force=${FORCE:-false}"
+
             # ⚠️ DA BO buoc 'docker compose run ... rm -f /var/run/tailscale/tailscaled.sock'
             # (giong deploy-relay-vpn6.yml): /var/run/tailscale nay la BIND MOUNT thu
             # muc CUA HOST, xoa socket o day la giet tailscaled native dang phuc vu
@@ -137,6 +163,7 @@ jobs:
             # active o MOI LAN deploy. Compose tu bo qua recreate neu
             # config/image khong doi.
             $SUDO docker compose up -d --build --remove-orphans
+            echo "$NEW_SHA" > "$MARKER"
 
             echo "  Kiem tra DERP relay /derp/probe (toi da 90s)..."
             sleep 10
@@ -176,3 +203,4 @@ jobs:
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
           REPO_URL: https://github.com/vanbienperu3107/deployHeadscale.git
           TS_AUTHKEY: ${{ steps.ts_key.outputs.key }}
+          FORCE: ${{ github.event.inputs.force || 'false' }}
