@@ -31,3 +31,4 @@ __pycache__/
 # Secret do workflow deploy ghi tren host (oauth2.env, admin-password).
 # KHONG duoc commit: chung la credential that cua control plane Docker.
 portainer-vpn4/secrets/
+edge-vpn4/harness-mtls/

@@ -46,6 +46,7 @@ services:
     # Khong publish cong nao ra host: chi nginx goi toi, qua mang edge.
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./harness-mtls:/etc/caddy/harness:ro   # mTLS client cert -> CT104, KHONG commit key
       - caddy_edge_data:/data     # chung chi Let's Encrypt — mat la phai xin lai
       - caddy_edge_config:/config
       - caddy_edge_logs:/var/log/caddy   # log opencode ra file cho fail2ban doc
