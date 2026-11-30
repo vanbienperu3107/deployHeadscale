@@ -74,7 +74,8 @@ jobs:
             python3 -c 'from pathlib import Path; import sys; p=Path(sys.argv[1]); route="  use_backend portainer if { req.ssl_sni -i portainer.hangocthanh.io.vn }\n"; s=p.read_text(); assert s.count(route) == 1; p.write_text(s.replace(route, ""))' "$DEPLOY_PATH/edge-vpn4/haproxy.cfg"
             python3 "$DEPLOY_PATH/portainer-vpn4/remove-caddy-site.py" "$DEPLOY_PATH/edge-vpn4/Caddyfile"
             $SUDO docker run --rm -v "$DEPLOY_PATH/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
-            $SUDO docker run --rm --add-host cliproxy:127.0.0.1 --add-host opencode-server:127.0.0.1 --add-host mcp-oauth2-proxy:127.0.0.1 -v "$DEPLOY_PATH/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+            HARNESS_STUB=$(mktemp -d); openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=validate" -keyout "$HARNESS_STUB/client.key" -out "$HARNESS_STUB/client.crt" >/dev/null 2>&1; cp "$HARNESS_STUB/client.crt" "$HARNESS_STUB/ca.crt"
+            $SUDO docker run --rm -v "$HARNESS_STUB:/etc/caddy/harness:ro" --add-host cliproxy:127.0.0.1 --add-host opencode-server:127.0.0.1 --add-host mcp-oauth2-proxy:127.0.0.1 -v "$DEPLOY_PATH/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
             $SUDO touch "$TRANSACTION_DIR/caddy-change-attempted"
             $SUDO docker compose -f "$DEPLOY_PATH/edge-vpn4/docker-compose.yml" up -d --force-recreate --no-deps caddy-edge
             $SUDO touch "$TRANSACTION_DIR/haproxy-change-attempted"
@@ -147,7 +148,8 @@ jobs:
             if $SUDO test -f "$TRANSACTION_DIR/caddy-change-attempted"; then
               rollback_run $SUDO cp "$TRANSACTION_DIR/Caddyfile.previous" "$DEPLOY_PATH/edge-vpn4/Caddyfile"
               rollback_run $SUDO chown "$(id -u):$(id -g)" "$DEPLOY_PATH/edge-vpn4/Caddyfile"
-              rollback_run $SUDO docker run --rm --add-host cliproxy:127.0.0.1 --add-host portainer:127.0.0.1 --add-host portainer-oauth2-proxy:127.0.0.1 --add-host opencode-server:127.0.0.1 --add-host mcp-oauth2-proxy:127.0.0.1 -v "$DEPLOY_PATH/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+              HARNESS_STUB=$(mktemp -d); openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=validate" -keyout "$HARNESS_STUB/client.key" -out "$HARNESS_STUB/client.crt" >/dev/null 2>&1; cp "$HARNESS_STUB/client.crt" "$HARNESS_STUB/ca.crt"
+              rollback_run $SUDO docker run --rm -v "$HARNESS_STUB:/etc/caddy/harness:ro" --add-host cliproxy:127.0.0.1 --add-host portainer:127.0.0.1 --add-host portainer-oauth2-proxy:127.0.0.1 --add-host opencode-server:127.0.0.1 --add-host mcp-oauth2-proxy:127.0.0.1 -v "$DEPLOY_PATH/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
               rollback_run $SUDO docker compose -f "$DEPLOY_PATH/edge-vpn4/docker-compose.yml" up -d --force-recreate --no-deps caddy-edge
             fi
             if $SUDO test -f "$TRANSACTION_DIR/haproxy-change-attempted"; then
