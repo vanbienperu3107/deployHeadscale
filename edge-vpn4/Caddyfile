@@ -287,3 +287,28 @@ https://mcp.hangocthanh.io.vn:8455 {
     format json
   }
 }
+
+# ---- Hindsight MCP proxy (CT104 hindsight-proxy.service) ----
+# Upstream 172.31.250.34:18490 la HTTP thuong qua subnet route tailscale (nhu memory).
+# Proxy TU kiem tra Authorization: Bearer <client token> -> 401 neu thieu/sai.
+# Chi /mcp va /upstream; khong mo REST API Hindsight (CT106).
+https://hindsight.hangocthanh.io.vn:8456 {
+  tls {
+    issuer acme {
+      disable_http_challenge
+    }
+  }
+  reverse_proxy 172.31.250.34:18490 {
+    flush_interval -1
+    transport http {
+      dial_timeout 10s
+    }
+  }
+  log {
+    output file /var/log/caddy/hindsight-access.log {
+      roll_size 10MiB
+      roll_keep 3
+    }
+    format json
+  }
+}
