@@ -226,6 +226,14 @@ https://aiops.hangocthanh.io.vn:8453 {
       disable_http_challenge
     }
   }
+  # MCPJungle v0.4.7 tra 400 "session already exists" cho GET SSE stream;
+  # Codex (rmcp) coi 400 la loi transport. Spec cho phep 405 = khong ho tro SSE.
+  @mcp_sse_get {
+    method GET
+    path /v0/groups/*/mcp /mcp
+  }
+  header @mcp_sse_get Allow "POST, DELETE"
+  respond @mcp_sse_get 405
   reverse_proxy https://172.31.250.34:18763 {
     transport http {
       tls_trust_pool file /etc/caddy/harness/ca.crt
@@ -313,4 +321,36 @@ https://hindsight.hangocthanh.io.vn:8456 {
     }
     format json
   }
+}
+
+https://openvking.hangocthanh.io.vn:8457 {
+ tls {
+  issuer acme {
+   disable_http_challenge
+  }
+ }
+ handle /oauth2/* {
+  reverse_proxy openvking-oauth2-proxy:4180
+ }
+ handle {
+  route {
+   forward_auth openvking-oauth2-proxy:4180 {
+    uri /oauth2/auth
+    copy_headers X-Auth-Request-Email X-Auth-Request-User
+    @unauth status 401
+    handle_response @unauth {
+     redir * /oauth2/start?rd={http.request.uri}
+    }
+   }
+   @root path /
+   redir @root /studio 302
+   reverse_proxy 172.31.250.37:19332 {
+    flush_interval -1
+   }
+  }
+ }
+ log {
+  output stdout
+  format json
+ }
 }
