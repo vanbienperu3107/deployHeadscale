@@ -48,16 +48,16 @@ docker network create "$NET" >/dev/null
 
 # Ten container phai TRUNG voi upstream trong haproxy.cfg that.
 docker run -d --name edge-test-derper --network "$NET" --network-alias derper \
-  -v "$TMP/derper.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine >/dev/null
+  -v "$TMP/derper.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine >/dev/null
 docker run -d --name edge-test-caddy --network "$NET" --network-alias caddy-edge \
-  -v "$TMP/cliproxy.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine >/dev/null
+  -v "$TMP/cliproxy.Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine >/dev/null
 
 echo "==> [2/5] Kiem tra cu phap haproxy.cfg that"
-docker run --rm -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+docker run --rm -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
 
 echo "==> [3/5] Chay HAProxy voi chinh haproxy.cfg se deploy"
 docker run -d --name edge-test-haproxy --network "$NET" -p "$PORT:443" \
-  -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.12-alpine >/dev/null
+  -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.32-alpine >/dev/null
 
 echo "  cho backend san sang..."
 ready=0

@@ -1,0 +1,144 @@
+name: Auto-update edge vpn4 (haproxy + caddy)
+
+# Giu edge-haproxy va caddy-edge tren vpn4 luon o ban moi nhat:
+#   - caddy-edge  : caddy:<2.x.y moi nhat>-alpine
+#   - edge-haproxy: haproxy:<3.0.x moi nhat>-alpine — CHI nhanh LTS 3.0 (ho tro toi
+#     2029). Nhay nhanh (3.2/3.4/...) co the doi/bo directive trong haproxy.cfg ma cong
+#     443 cua MOI dich vu di qua day -> nhay nhanh lam tay, co test truoc.
+#
+# Cach chay (moi ngay, bam tay duoc):
+#   1. Tra Docker Hub lay tag moi nhat cua 2 anh.
+#   2. So voi anh DANG CHAY tren vpn4 (`docker inspect`). Trung het -> dung, khong
+#      restart gi.
+#   3. Khac -> SSH vao vpn4 CHI DOI ANH (khong git reset, khong dung toi Caddyfile/
+#      haproxy.cfg — 2 file nay tren vpn4 dang co sua tay chua commit):
+#        a. validate config that bang anh moi (haproxy -c / caddy validate);
+#        b. chup ket qua 14 route qua 443 (moc truoc);
+#        c. doi tung service: haproxy truoc, caddy sau. Moi buoc: ghi .env, recreate
+#           rieng service do, kiem IP haproxy = 172.23.0.3 (pnode-gerbil chi tin IP nay),
+#           so lai 14 route voi moc. Lech -> tra .env ve anh cu, recreate, bao DO.
+#
+# Moi lan doi anh, service do rot ket noi ~2-10 giay (ke ca aiops/MCP) -> cron 09:37 UTC
+# = 04:37 sang gio Peru. Lech phut de tranh gio dinh top-of-hour cua GitHub Actions.
+on:
+  schedule:
+    - cron: "37 9 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  # Cung host vpn4 voi deploy-edge-vpn4 / deploy-cliproxy / autoupdate-cliproxy.
+  group: deploy-vpn4-host
+  cancel-in-progress: false
+
+jobs:
+  check-and-update:
+    name: Kiem tra ban moi va doi anh
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lay tag moi nhat tren Docker Hub
+        id: hub
+        run: |
+          latest() { curl -fsS "https://hub.docker.com/v2/repositories/library/$1/tags?page_size=100&ordering=last_updated" | jq -r '.results[].name' | grep -E "$2" | sort -V | tail -1; }
+          CADDY=$(latest caddy '^2\.[0-9]+\.[0-9]+-alpine$')
+          HAPROXY=$(latest haproxy '^3\.0\.[0-9]+-alpine$')
+          test -n "$CADDY" || { echo "::error::Khong lay duoc tag caddy tu Docker Hub"; exit 1; }
+          test -n "$HAPROXY" || { echo "::error::Khong lay duoc tag haproxy 3.0.x tu Docker Hub"; exit 1; }
+          echo "caddy=caddy:$CADDY" >> "$GITHUB_OUTPUT"
+          echo "haproxy=haproxy:$HAPROXY" >> "$GITHUB_OUTPUT"
+          echo "Moi nhat: caddy:$CADDY | haproxy:$HAPROXY"
+
+      # Hai step, phan cong co y (giong autoupdate-cliproxy.yml): step 1 khong
+      # continue-on-error nen SSH/docker hong la DO THAT; sang step 2 thi `failure`
+      # chi con nghia: co it nhat 1 anh khac tag moi nhat.
+      - name: Doc anh dang chay tren vpn4
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST_VPN4 }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || '22' }}
+          script_stop: true
+          script: |
+            docker inspect -f '{{.Name}} {{.Config.Image}}' edge-haproxy caddy-edge
+
+      - name: So voi tag moi nhat
+        id: cmp
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST_VPN4 }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || '22' }}
+          script_stop: true
+          envs: NEW_H,NEW_C
+          script: |
+            docker inspect -f '{{.Config.Image}}' edge-haproxy | grep -qx "$NEW_H"
+            docker inspect -f '{{.Config.Image}}' caddy-edge | grep -qx "$NEW_C"
+        env:
+          NEW_H: ${{ steps.hub.outputs.haproxy }}
+          NEW_C: ${{ steps.hub.outputs.caddy }}
+
+      - name: Ket luan
+        run: |
+          echo "So sanh tren vpn4: ${{ steps.cmp.outcome }} (success = ca 2 dang chay ban moi nhat)"
+          test "${{ steps.cmp.outcome }}" != "success" || echo "Khong co ban moi — bo qua."
+
+      # Script SSH: KHONG heredoc, KHONG if/else (ssh-action chen dong kiem tra exit
+      # code sau MOI dong). Buoc co the bo qua viet dang `test ... || lenh`.
+      - name: Doi anh tren vpn4 (validate + verify 14 route + tu rollback)
+        if: steps.cmp.outcome == 'failure'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST_VPN4 }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || '22' }}
+          script_stop: true
+          command_timeout: 15m
+          envs: NEW_H,NEW_C,DEPLOY_PATH
+          script: |
+            set -e
+            SUDO=""; test "$(id -u)" -eq 0 || SUDO="sudo"
+            cd "$DEPLOY_PATH/edge-vpn4"
+            touch .env
+            LIST="vpn4.hangocthanh.io.vn/derp/probe cliproxy.hangocthanh.io.vn/v1/models opencode.hangocthanh.io.vn/global/health opencode2.hangocthanh.io.vn/api/info portainer.hangocthanh.io.vn/ memory.hangocthanh.io.vn/ devops.hangocthanh.io.vn/ aiops.hangocthanh.io.vn/ ai.hangocthanh.io.vn/ mcp.hangocthanh.io.vn/ hindsight.hangocthanh.io.vn/ openvking.hangocthanh.io.vn/ home.hangocthanh.io.vn/ ssh-vpn4.home.hangocthanh.io.vn/"
+            probe() { for HP in $LIST; do H=${HP%%/*}; P=/${HP#*/}; echo "$H$P $(curl -s -o /dev/null -w '%{http_code} %{ssl_verify_result}' --max-time 15 --connect-to "$H:443:127.0.0.1:443" "https://$H$P" || echo ERR)"; done; }
+            CUR_H=$($SUDO docker inspect -f '{{.Config.Image}}' edge-haproxy)
+            CUR_C=$($SUDO docker inspect -f '{{.Config.Image}}' caddy-edge)
+            echo "==> haproxy: $CUR_H -> $NEW_H | caddy: $CUR_C -> $NEW_C"
+            cp -a .env ".env.bak-autoupdate-$(date +%Y%m%d-%H%M%S)"
+            OK=1
+            echo "==> [1/4] Validate config that bang anh moi"
+            test "$CUR_H" = "$NEW_H" || $SUDO docker run --rm --network edge -v "$PWD/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" "$NEW_H" haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg || OK=0
+            test "$CUR_C" = "$NEW_C" || $SUDO docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$PWD/harness-mtls:/etc/caddy/harness:ro" "$NEW_C" caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile || OK=0
+            test "$OK" = 1 || { echo "::error::Config hien tai KHONG hop le voi anh moi — khong doi gi"; exit 1; }
+            echo "==> [2/4] Moc truoc"
+            probe | tee /tmp/edge-pre.txt
+            echo "==> [3/4] haproxy"
+            test "$CUR_H" = "$NEW_H" || printf 'EDGE_HAPROXY_IMAGE=%s\nEDGE_CADDY_IMAGE=%s\n' "$NEW_H" "$CUR_C" > .env
+            test "$CUR_H" = "$NEW_H" || $SUDO docker compose up -d --no-deps haproxy || OK=0
+            test "$CUR_H" = "$NEW_H" || sleep 15
+            IP=$($SUDO docker inspect -f '{{(index .NetworkSettings.Networks "edge").IPAddress}}' edge-haproxy); echo "  edge-haproxy ip=$IP"; test "$IP" = 172.23.0.3 || OK=0
+            probe > /tmp/edge-post-h.txt; diff /tmp/edge-pre.txt /tmp/edge-post-h.txt || OK=0
+            test "$OK" = 1 || echo "::error::haproxy $NEW_H khong dat — rollback ve $CUR_H"
+            test "$OK" = 1 || printf 'EDGE_HAPROXY_IMAGE=%s\nEDGE_CADDY_IMAGE=%s\n' "$CUR_H" "$CUR_C" > .env
+            test "$OK" = 1 || $SUDO docker compose up -d --no-deps haproxy
+            test "$OK" = 1 || exit 1
+            echo "==> [4/4] caddy"
+            test "$CUR_C" = "$NEW_C" || printf 'EDGE_HAPROXY_IMAGE=%s\nEDGE_CADDY_IMAGE=%s\n' "$NEW_H" "$NEW_C" > .env
+            test "$CUR_C" = "$NEW_C" || $SUDO docker compose up -d --no-deps caddy-edge || OK=0
+            test "$CUR_C" = "$NEW_C" || sleep 15
+            probe > /tmp/edge-post-c.txt; diff /tmp/edge-pre.txt /tmp/edge-post-c.txt || OK=0
+            test "$OK" = 1 || echo "::error::caddy $NEW_C khong dat — rollback ve $CUR_C"
+            test "$OK" = 1 || printf 'EDGE_HAPROXY_IMAGE=%s\nEDGE_CADDY_IMAGE=%s\n' "$NEW_H" "$CUR_C" > .env
+            test "$OK" = 1 || $SUDO docker compose up -d --no-deps caddy-edge
+            test "$OK" = 1 || exit 1
+            echo "==> Da chay $($SUDO docker inspect -f '{{.Config.Image}}' edge-haproxy) + $($SUDO docker inspect -f '{{.Config.Image}}' caddy-edge)"
+        env:
+          NEW_H: ${{ steps.hub.outputs.haproxy }}
+          NEW_C: ${{ steps.hub.outputs.caddy }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}

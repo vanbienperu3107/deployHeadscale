@@ -172,7 +172,7 @@ jobs:
         run: |
           docker run --rm \
             -v "${{ github.workspace }}/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" \
-            haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+            haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
 
       - name: Validate exact edge Caddy config without production backends
         run: |
@@ -188,7 +188,7 @@ jobs:
             --add-host opencode-server:127.0.0.1 --add-host mcp-oauth2-proxy:127.0.0.1 \
             -v "$STUB:/etc/caddy/harness:ro" \
             -v "${{ github.workspace }}/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+            caddy:2.11.9-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
 
       - name: Test Portainer and edge contracts (pytest)
         run: |

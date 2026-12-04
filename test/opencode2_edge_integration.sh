@@ -69,11 +69,11 @@ docker run -d --name opencode2-edge-backend --network "$NET" --network-alias ope
   -v "$TMP/backend.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.27-alpine >/dev/null
 docker run -d --name opencode2-edge-caddy --network "$NET" --network-alias caddy-edge \
   -v "$TMP/Caddyfile:/etc/caddy/Caddyfile:ro" \
-  -v "$TMP/caddy-logs:/var/log/caddy" caddy:2.8-alpine >/dev/null
+  -v "$TMP/caddy-logs:/var/log/caddy" caddy:2.11.9-alpine >/dev/null
 
-docker run --rm -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+docker run --rm -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
 docker run -d --name opencode2-edge-haproxy --network "$NET" -p "$PORT:443" \
-  -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.12-alpine >/dev/null
+  -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.32-alpine >/dev/null
 
 echo '==> v2 real SNI -> PROXY -> 8450 -> backend'
 body=''

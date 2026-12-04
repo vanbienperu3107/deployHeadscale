@@ -97,7 +97,7 @@ jobs:
             echo "  mang edge san sang"
 
             echo "==> [3/7] Kiem tra config HAProxy truoc khi dung toi derper"
-            $SUDO docker run --rm -v "$DEPLOY_PATH/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+            $SUDO docker run --rm -v "$DEPLOY_PATH/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
             echo "  haproxy.cfg hop le"
 
             echo "==> [4/7] Recreate derper (nha cong 443, vao mang edge)"

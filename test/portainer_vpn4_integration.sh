@@ -91,7 +91,7 @@ print("rendered Portainer stack publishes no host port and gates on Google SSO")
 echo "==> [3/7] Binary-validate exact repository Nginx and Caddy configs"
 docker run --rm \
   -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" \
-  haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+  haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
 
 # `caddy validate` provisions reverse_proxy transport modules but must not
 # require production backends.  Map every config backend to loopback inside the
@@ -107,7 +107,7 @@ docker run --rm \
   --add-host mcp-oauth2-proxy:127.0.0.1 \
   -v "$HARNESS_STUB:/etc/caddy/harness:ro" \
   -v "$ROOT/edge-vpn4/Caddyfile:/etc/caddy/Caddyfile:ro" \
-  caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+  caddy:2.11.9-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
 
 cat > "$TMP/derp.Caddyfile" <<'EOF'
 {
@@ -190,22 +190,22 @@ docker run -d --name "$DERP" --network "$NETWORK" --network-alias derper \
   --tmpfs /data:rw,noexec,nosuid,size=16m \
   --tmpfs /config:rw,noexec,nosuid,size=16m \
   -v "$TMP/derp.Caddyfile:/etc/caddy/Caddyfile:ro" \
-  caddy:2.8-alpine >/dev/null
+  caddy:2.11.9-alpine >/dev/null
 docker run -d --name "$PORTAINER_STUB" --network "$PROXY_NETWORK" --network-alias portainer \
   --tmpfs /data:rw,noexec,nosuid,size=16m \
   --tmpfs /config:rw,noexec,nosuid,size=16m \
   -v "$TMP/portainer.Caddyfile:/etc/caddy/Caddyfile:ro" \
-  caddy:2.8-alpine >/dev/null
+  caddy:2.11.9-alpine >/dev/null
 docker run -d --name "$GATE_STUB" --network "$PROXY_NETWORK" --network-alias portainer-oauth2-proxy \
   --tmpfs /data:rw,noexec,nosuid,size=16m \
   --tmpfs /config:rw,noexec,nosuid,size=16m \
   -v "$TMP/gate.Caddyfile:/etc/caddy/Caddyfile:ro" \
-  caddy:2.8-alpine >/dev/null
+  caddy:2.11.9-alpine >/dev/null
 docker run -d --name "$CADDY" --network "$NETWORK" --network-alias caddy-edge \
   --tmpfs /data:rw,noexec,nosuid,size=16m \
   --tmpfs /config:rw,noexec,nosuid,size=16m \
   -v "$TMP/caddy-edge.Caddyfile:/etc/caddy/Caddyfile:ro" \
-  caddy:2.8-alpine >/dev/null
+  caddy:2.11.9-alpine >/dev/null
 docker network connect "$PROXY_NETWORK" "$CADDY"
 PROXY_MEMBERS="$(docker network inspect "$PROXY_NETWORK" --format '{{range .Containers}}{{.Name}} {{end}}' | tr ' ' '\n' | sed '/^$/d; s#^/##' | sort | tr '\n' ' ')"
 EXPECTED_PROXY_MEMBERS="$(printf '%s\n%s\n%s\n' "$CADDY" "$PORTAINER_STUB" "$GATE_STUB" | sort | tr '\n' ' ')"
@@ -214,7 +214,7 @@ EXPECTED_PROXY_MEMBERS="$(printf '%s\n%s\n%s\n' "$CADDY" "$PORTAINER_STUB" "$GAT
 echo "==> [5/7] Start exact repository Nginx with a random loopback-only port"
 docker run -d --name "$HAProxy" --network "$NETWORK" -p 127.0.0.1::443 \
   -v "$ROOT/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" \
-  haproxy:3.0.12-alpine >/dev/null
+  haproxy:3.0.32-alpine >/dev/null
 HOST_PORT="$(docker port "$HAProxy" 443/tcp | python3 -c 'import sys; print(sys.stdin.read().strip().rsplit(":", 1)[1])')"
 case "$HOST_PORT" in
   ''|*[!0-9]*) fail "could not determine disposable loopback port" ;;
