@@ -16,7 +16,7 @@ name: Auto-update CLIProxyAPI
 # Vi sao can: ban proxy cu tu nhan dien la Claude Code doi cu — Anthropic tu
 # choi model moi (su co 2026-09-03). Cap nhat dinh ky thi khong bi ket model moi.
 #
-# Cach chay (moi tuan, bam tay duoc):
+# Cach chay (moi ngay, bam tay duoc):
 #   1. Lay tag release moi nhat cua upstream + kiem anh Docker Hub da co.
 #   2. So voi anh DANG CHAY tren vpn4 (`docker inspect` container cliproxy).
 #   3. Khac nhau -> SSH vao vpn4 CHI DOI ANH: sua CLIPROXY_IMAGE trong .env,
@@ -35,10 +35,13 @@ name: Auto-update CLIProxyAPI
 # THAM. Nguon su that duy nhat la anh dang chay tren may (run 34372896469).
 #
 # Luu y: restart container lam rot request dang chay do — nen cron dat
-# 10:00 UTC Chu nhat (05:00 sang gio Peru, it nguoi dung).
+# 09:17 UTC (04:17 sang gio Peru, it nguoi dung). Chay HANG NGAY (truoc 2026-12-04
+# la hang tuan): upstream ra release vai ngay mot lan; khong co ban moi thi workflow
+# chi doc tag roi dung, KHONG restart gi. Lech phut :17 de tranh gio dinh
+# top-of-hour cua GitHub Actions (cron :00 hay bi tre/bo qua).
 on:
   schedule:
-    - cron: "0 10 * * 0"
+    - cron: "17 9 * * *"
   workflow_dispatch: {}
 
 permissions:
