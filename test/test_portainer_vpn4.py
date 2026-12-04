@@ -121,7 +121,7 @@ def test_integration_harness_does_not_leak_caddy_anonymous_volumes():
     persistence, so each Caddy stub must override both paths with tmpfs.
     """
     body = INTEGRATION.read_text(encoding="utf-8")
-    stubs = body.count("caddy:2.8-alpine >/dev/null")
+    stubs = body.count("caddy:2.11.9-alpine >/dev/null")
     assert stubs == 4, f"expected 4 disposable Caddy stubs, found {stubs}"
     assert body.count("--tmpfs /data:rw,noexec,nosuid,size=16m") == stubs
     assert body.count("--tmpfs /config:rw,noexec,nosuid,size=16m") == stubs
@@ -226,8 +226,8 @@ def test_deploy_preflight_validates_dns_secrets_and_candidate_configs_before_ssh
     assert 'git fetch origin "$DEPLOY_REF:refs/remotes/origin/$DEPLOY_REF"' in body
     assert 'git reset --hard "origin/$DEPLOY_REF"' in body
     assert "OLD_SHA=" in body and "NEW_SHA=" in body
-    assert "haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg" in body
-    assert "caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile" in body
+    assert "haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg" in body
+    assert "caddy:2.11.9-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile" in body
     assert "docker compose --project-name portainer-vpn4 -f \"$DEPLOY_PATH/portainer-vpn4/docker-compose.yml\" config --quiet" in body
 
 
@@ -245,7 +245,7 @@ def test_deploy_only_recreates_the_two_affected_edge_services_and_preserves_data
     assert caddy_recreate in body
     assert haproxy_recreate in body
     assert body.index(caddy_recreate) < body.index(haproxy_recreate)
-    assert body.index("haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg") < body.index(haproxy_recreate)
+    assert body.index("haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg") < body.index(haproxy_recreate)
     portainer_compose = 'docker compose --project-name portainer-vpn4 -f "$DEPLOY_PATH/portainer-vpn4/docker-compose.yml"'
     # Khong gioi han ten service: stack gio co ca cong SSO, va Portainer KHONG
     # duoc khoi dong neu cong do vang mat.
@@ -641,10 +641,10 @@ def test_rollback_validates_route_free_candidate_before_target_edge_recreates():
         "up -d --force-recreate --no-deps haproxy"
     )
 
-    assert "haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg" in script
-    assert "caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile" in script
-    assert script.index("haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg") < script.index(caddy_recreate)
-    assert script.index("caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile") < script.index(caddy_recreate)
+    assert "haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg" in script
+    assert "caddy:2.11.9-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile" in script
+    assert script.index("haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg") < script.index(caddy_recreate)
+    assert script.index("caddy:2.11.9-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile") < script.index(caddy_recreate)
     assert script.index(caddy_recreate) < script.index(haproxy_recreate)
     assert 'docker compose -f "$DEPLOY_PATH/edge-vpn4/docker-compose.yml" up -d --remove-orphans' not in script
     for unrelated in ("--no-deps derper", "--no-deps cliproxy", "--no-deps opencode", "--no-deps fail2ban"):
@@ -707,11 +707,11 @@ def test_rollback_recovers_original_routes_and_portainer_if_the_transaction_fail
     assert recovery_step["if"] == "failure()"
     assert 'cp "$TRANSACTION_DIR/Caddyfile.previous" "$DEPLOY_PATH/edge-vpn4/Caddyfile"' in recovery_script
     assert 'cp "$TRANSACTION_DIR/haproxy.cfg.previous" "$DEPLOY_PATH/edge-vpn4/haproxy.cfg"' in recovery_script
-    assert 'caddy:2.8-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile' in recovery_script
+    assert 'caddy:2.11.9-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile' in recovery_script
     assert recovery_script.index("caddy validate") < recovery_script.index(
         "up -d --force-recreate --no-deps caddy-edge"
     )
-    assert recovery_script.index("haproxy:3.0.12-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg") < recovery_script.index(
+    assert recovery_script.index("haproxy:3.0.32-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg") < recovery_script.index(
         "up -d --force-recreate --no-deps haproxy"
     )
     assert 'docker compose -f "$DEPLOY_PATH/edge-vpn4/docker-compose.yml" up -d --force-recreate --no-deps caddy-edge' in recovery_script

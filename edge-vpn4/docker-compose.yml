@@ -17,7 +17,9 @@
 # Cong 80 van thuoc ve derper (ACME HTTP-01 cua no) — stack nay khong dung 80.
 services:
   haproxy:
-    image: haproxy:3.0.12-alpine
+    # Tag doi bang EDGE_HAPROXY_IMAGE trong .env (autoupdate-edge-vpn4.yml ghi vao,
+    # theo ban va moi nhat cua nhanh LTS 3.0). Mac dinh = ban da test 2026-12-04.
+    image: ${EDGE_HAPROXY_IMAGE:-haproxy:3.0.32-alpine}
     container_name: edge-haproxy
     restart: unless-stopped
     ports:
@@ -25,7 +27,11 @@ services:
     volumes:
       - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     networks:
-      - edge
+      edge:
+        # GHIM IP: pnode-gerbil (/opt/pangolin-node) chi nhan PROXY protocol tu
+        # --trusted-upstreams=172.23.0.3. Recreate ma doi IP thi route
+        # ssh-vpn4/rdp-*.home qua pangolin_node gay. Doi IP o day thi phai doi ca ben gerbil.
+        ipv4_address: 172.23.0.3
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
@@ -40,7 +46,9 @@ services:
         max-file: "3"
 
   caddy-edge:
-    image: caddy:2.8-alpine
+    # Tag doi bang EDGE_CADDY_IMAGE trong .env (autoupdate-edge-vpn4.yml ghi vao,
+    # theo ban 2.x moi nhat). Mac dinh = ban da test 2026-12-04.
+    image: ${EDGE_CADDY_IMAGE:-caddy:2.11.9-alpine}
     container_name: caddy-edge
     restart: unless-stopped
     # Khong publish cong nao ra host: chi nginx goi toi, qua mang edge.
