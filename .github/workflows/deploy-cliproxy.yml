@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: "Tag image cli-proxy-api (vd main-d833ba5). Bo trong = dung main-d833ba5 (co plugin deepseek-web-go)"
+        description: "Tag anh upstream eceasy/cli-proxy-api (vd v8.1.15). Bo trong = v8.1.15"
         required: false
-        default: "main-d833ba5"
+        default: "v8.1.15"
       image_full:
         description: "Image day du (vd ghcr.io/vanbienperu3107/cliproxy_daily:main-abc1234). Co gia tri thi UU TIEN hon image_tag — dung cho pipeline daily tren fork rieng."
         required: false
@@ -155,12 +155,12 @@ jobs:
             # KHONG dung khoi if/else o day: ssh-action chen dong kiem tra exit code
             # ngay sau dong "else", luc do $? van la ket qua cua dieu kien if (=1 khi
             # dieu kien sai) -> script thoat 1 vo co. Rong thi ghi tag mac dinh
-            # cua workflow (main-d833ba5, co plugin deepseek-web-go), khong de
-            # compose roi ve image v7 cu khong co plugin.
+            # cua workflow (anh upstream eceasy/cli-proxy-api:v8.1.15), khong de
+            # compose roi ve image v7 cu.
             # Giu dong PGSTORE_DSN cu qua lan ghi lai .env: pgstore.sh dua vao no de
             # biet kho Postgres dang bat hay tat (va keo du lieu ve file khi tat).
             grep '^PGSTORE_DSN=' .env > .env.keep 2>/dev/null || true
-            printf 'CLIPROXY_IMAGE=%s\n' "${CLIPROXY_IMAGE:-ghcr.io/vanbienperu3107/cliproxy_mod:main-d833ba5}" > .env
+            printf 'CLIPROXY_IMAGE=%s\n' "${CLIPROXY_IMAGE:-eceasy/cli-proxy-api:v8.1.15}" > .env
             cat .env.keep >> .env
             rm -f .env.keep
             chmod 600 .env
@@ -188,15 +188,18 @@ jobs:
             # khong can dang nhap. Secret GHCR_PAT cu da bi registry tu choi.
             $SUDO docker compose pull
 
-            # Plugin deepseek-web-go duoc bake trong image, nhung compose bind mount
-            # ./plugins de giu model-fallback-router -> copy .so ra bind mount.
-            IMAGE=$(grep '^CLIPROXY_IMAGE=' .env | cut -d= -f2-); IMAGE=${IMAGE:-ghcr.io/vanbienperu3107/cliproxy_mod:main-d833ba5}
-            $SUDO docker rm -f cliproxy-plugin-extract >/dev/null 2>&1 || true
-            $SUDO docker create --name cliproxy-plugin-extract "$IMAGE" >/dev/null
-            $SUDO docker cp cliproxy-plugin-extract:/CLIProxyAPI/plugins/deepseek-web-go.so plugins/deepseek-web-go.so
-            $SUDO docker rm -f cliproxy-plugin-extract >/dev/null
-            chmod 755 plugins/deepseek-web-go.so
-            echo "  deepseek plugin: $(ls -lh plugins/deepseek-web-go.so | awk '{print $5}')"
+            # Plugin deepseek-web-go CHI co trong anh fork cliproxy_mod (bake san),
+            # anh upstream khong co -> chi copy .so ra bind mount khi dang dung fork.
+            # Dung `test ... || lenh` thay vi if/else (ssh-action pha nhanh else).
+            IMAGE=$(grep '^CLIPROXY_IMAGE=' .env | cut -d= -f2-); IMAGE=${IMAGE:-eceasy/cli-proxy-api:v8.1.15}
+            HAS_DS=0; echo "$IMAGE" | grep -q 'cliproxy_mod' && HAS_DS=1 || true
+            echo "  anh: $IMAGE (plugin deepseek-web-go bake san: $HAS_DS)"
+            test "$HAS_DS" != 1 || $SUDO docker rm -f cliproxy-plugin-extract >/dev/null 2>&1 || true
+            test "$HAS_DS" != 1 || $SUDO docker create --name cliproxy-plugin-extract "$IMAGE" >/dev/null
+            test "$HAS_DS" != 1 || $SUDO docker cp cliproxy-plugin-extract:/CLIProxyAPI/plugins/deepseek-web-go.so plugins/deepseek-web-go.so
+            test "$HAS_DS" != 1 || $SUDO docker rm -f cliproxy-plugin-extract >/dev/null
+            test "$HAS_DS" != 1 || chmod 755 plugins/deepseek-web-go.so
+            test "$HAS_DS" != 1 || echo "  deepseek plugin: $(ls -lh plugins/deepseek-web-go.so | awk '{print $5}')"
 
             # cliproxy nam tren mang 'edge' de Caddy (stack edge-vpn4, phuc vu
             # https://cliproxy.hangocthanh.io.vn tren cong 443) goi toi duoc.
@@ -225,7 +228,7 @@ jobs:
             # Plugin phai duoc host nap that, khong chi nam trong ./plugins.
             sleep 5
             $SUDO docker logs cliproxy 2>&1 | grep -E 'plugin loaded|plugin registered' | tail -10 || true
-            $SUDO docker logs cliproxy 2>&1 | grep -q 'deepseek-web' || { echo "::error::Plugin deepseek-web khong duoc nap"; $SUDO docker logs --tail 80 cliproxy 2>&1 || true; exit 1; }
+            test "$HAS_DS" != 1 || $SUDO docker logs cliproxy 2>&1 | grep -q 'deepseek-web' || { echo "::error::Plugin deepseek-web khong duoc nap"; $SUDO docker logs --tail 80 cliproxy 2>&1 || true; exit 1; }
 
             echo "==> [5b/6] Kho config dung + MOI khoa cu van goi duoc"
             # Them lai khoa cu con thieu qua Management API (vao DB hoac config.yaml,
@@ -261,7 +264,7 @@ jobs:
           DEPLOY_REF: ${{ github.ref_name }}
           CLIPROXY_API_KEY: ${{ secrets.CLIPROXY_API_KEY }}
           CLIPROXY_MGMT_KEY: ${{ secrets.CLIPROXY_MGMT_KEY }}
-          CLIPROXY_IMAGE: ${{ github.event.inputs.image_full != '' && github.event.inputs.image_full || (github.event.inputs.image_tag && format('ghcr.io/vanbienperu3107/cliproxy_mod:{0}', github.event.inputs.image_tag) || '') }}
+          CLIPROXY_IMAGE: ${{ github.event.inputs.image_full != '' && github.event.inputs.image_full || (github.event.inputs.image_tag && format('eceasy/cli-proxy-api:{0}', github.event.inputs.image_tag) || '') }}
           DEBUG_LOGGING: ${{ github.event.inputs.debug_logging || 'false' }}
           # Lich su chat. DSN rong => tinh nang tu tat, deploy van chay binh thuong.
           CHAT_HISTORY_DSN: ${{ secrets.CHAT_HISTORY_DSN }}

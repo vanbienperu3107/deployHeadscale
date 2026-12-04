@@ -1,109 +1,78 @@
 name: Auto-update CLIProxyAPI
 
-# Tu dong nang CLIProxyAPI tren vpn4 theo anh moi nhat cua FORK
-# vanbienperu3107/cliproxy_mod (truoc 2026-09-10: theo eceasy/cli-proxy-api).
+# Tu dong nang CLIProxyAPI tren vpn4 theo release moi nhat cua UPSTREAM
+# router-for-me/CLIProxyAPI (anh Docker Hub eceasy/cli-proxy-api:<tag>).
+#
+# Lich su nguon anh:
+#   - truoc 2026-09-10: eceasy/cli-proxy-api (upstream)
+#   - 2026-09-10 -> 2026-12-04: fork vanbienperu3107/cliproxy_mod (lich su chat).
+#     Fork KET o main-d833ba5 tu 26/10: fork-sync-upstream xung dot merge 6 tuan
+#     lien, workflow nay van bao xanh "Khong co ban moi" -> khong ai biet.
+#   - tu 2026-12-04: quay ve upstream. deepseek-web-go dang tat, chat-history da
+#     bi comment tu v8, PGSTORE rong -> khong con dung tinh nang rieng cua fork.
+#     Plugin store (model-fallback-router, model-router, keeper,
+#     cpa-quota-estimator, codex-auto-reset) da test chay tren v8.1.15.
 #
 # Vi sao can: ban proxy cu tu nhan dien la Claude Code doi cu — Anthropic tu
-# choi model moi (su co 2026-09-03: claude-fable-5 bao "version 2.1.251 or
-# newer is required" vi image v7.2.112 khai la Claude Code 2.1.63). Cap nhat
-# dinh ky thi khong bao gio bi ket model moi nua.
+# choi model moi (su co 2026-09-03). Cap nhat dinh ky thi khong bi ket model moi.
 #
-# Chuoi hang tuan: fork-sync-upstream.yml (repo fork, Chu nhat 07:00 UTC) merge
-# upstream vao main cua fork, build + test, xanh thi build anh main-<sha>. Workflow
-# nay chay sau do 3 gio.
+# Cach chay (moi tuan, bam tay duoc):
+#   1. Lay tag release moi nhat cua upstream + kiem anh Docker Hub da co.
+#   2. So voi anh DANG CHAY tren vpn4 (`docker inspect` container cliproxy).
+#   3. Khac nhau -> SSH vao vpn4 CHI DOI ANH: sua CLIPROXY_IMAGE trong .env,
+#      pull, recreate rieng cliproxy, verify (healthy, 401 khong key, 200 co key,
+#      plugin model-fallback-router nap duoc). Loi -> tu rollback ve anh cu va
+#      workflow bao DO.
 #
-# Cach chay: moi tuan (va bam tay duoc) —
-#   1. Lay anh main-<sha> cua lan build fork-image XANH moi nhat.
-#   2. So voi tag ANH DANG CHAY tren vpn4 (`docker inspect` container cliproxy).
-#   3. Khac nhau -> dispatch workflow "Deploy CLIProxyAPI (vpn4)" voi tag moi
-#      (deploy da co san verify 401/200 + smoke test completion tieng Viet;
-#      auths/ giu nguyen nen KHONG mat dang nhap Claude/Codex).
-#   4. Deploy do -> tuan sau thu lai; rollback thu cong: bam deploy voi tag cu.
+# VI SAO KHONG dispatch deploy-cliproxy.yml nhu truoc: deploy-cliproxy sinh lai
+# config.yaml tu config.template.yaml. Config dang chay tren vpn4 da duoc chinh
+# qua /management.html (cai plugin tu store, model-router, ...) va lech xa
+# template -> moi lan auto-update se xoa cac thay doi do. Doi anh thi khong can
+# dung toi config; config.yaml + auths/ + plugins/ la bind mount nen giu nguyen.
 #
 # VI SAO KHONG CON DUNG repo variable CLIPROXY_DEPLOYED_TAG (sua 2026-09-09):
+# GITHUB_TOKEN khong doc/ghi duoc Actions variables (403), va buoc doc hong AM
+# THAM. Nguon su that duy nhat la anh dang chay tren may (run 34372896469).
 #
-# GITHUB_TOKEN khong doc va khong ghi duoc Actions variables — `permissions:
-# actions: write` KHONG cap quyen do. Ca hai loi goi deu tra 403 "Resource not
-# accessible by integration". Buoc ghi thi bao do ro rang, nhung buoc DOC thi
-# hong AM THAM: `gh api ... --jq .value` in nguyen cuc JSON loi ra stdout, nen
-# CURRENT thanh chuoi JSON do va KHONG BAO GIO bang $LATEST -> changed=true moi
-# tuan -> deploy lai cliproxy du khong co ban moi, restart container va lam rot
-# request dang chay. Do duoc o run 34372896469.
-#
-# Bien do cung la mot BAN SAO cua trang thai that, va no da lech that: variable
-# ghi v7.2.149 trong khi vpn4 dang chay v7.2.152. Nguon su that duy nhat la anh
-# dang chay tren may. Hoi thang may thi khong can quyen gi them, va khong the lech.
-#
-# Luu y: viec restart container lam rot request dang chay do — nen cron dat
+# Luu y: restart container lam rot request dang chay do — nen cron dat
 # 10:00 UTC Chu nhat (05:00 sang gio Peru, it nguoi dung).
 on:
   schedule:
     - cron: "0 10 * * 0"
   workflow_dispatch: {}
 
-# actions: write la BAT BUOC cho buoc `gh workflow run deploy-cliproxy.yml`.
-# PR #92 (2026-09-09) ha xuong chi con contents: read vi tuong quyen do chi phuc vu
-# buoc ghi repo variable da bo - sai: dispatch cung can no. Loi khong lo ra suot
-# hai ngay vi moi lan chay deu roi vao nhanh "khong co ban moi"; lan dau co ban
-# moi that (run 34551872139) thi dispatch tra 403 Resource not accessible by
-# integration. Quyen nay KHONG cho doc/ghi Actions variables - cai do van 403.
 permissions:
   contents: read
-  actions: write
 
 concurrency:
-  group: deploy-vpn4-host-autoupdate
+  # Cung host vpn4 voi deploy-cliproxy / deploy-derp-vpn4 / deploy-vpn-gw.
+  group: deploy-vpn4-host
   cancel-in-progress: false
 
 jobs:
   check-and-update:
-    name: Kiem tra tag moi va deploy
+    name: Kiem tra release moi va doi anh
     runs-on: ubuntu-latest
     steps:
-      # Tu 2026-09-10 vpn4 chay anh build tu FORK vanbienperu3107/cliproxy_mod (tinh
-      # nang lich su chat), khong con la eceasy/cli-proxy-api. So tag Docker Hub cua
-      # upstream se luon khac anh dang chay va dispatch deploy voi mot tag khong ton
-      # tai tren GHCR. Nguon dung bay gio: lan build fork-image XANH moi nhat tren
-      # main cua fork. fork-sync-upstream.yml (Chu nhat 07:00 UTC) merge upstream vao
-      # main, chi day khi build + test xanh, roi kich fork-image -> anh main-<sha>.
-      #
-      # Giu id `hub` va output `latest` de hai buoc so sanh/deploy ben duoi khong doi.
-      - name: Lay anh fork moi nhat da build xanh
+      # Giu id `hub` va output `latest` de cac buoc so sanh ben duoi khong doi.
+      - name: Lay release upstream moi nhat
         id: hub
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # Chon sha co CA fork-image LAN fork-ci xanh. fork-image khong cho test (no
-        # build ngay khi push), nen "anh xanh moi nhat" chua chac la code da qua test:
-        # 2026-09-11 main-69a5c38 build xanh trong khi fork-ci cung sha do do. Deploy
-        # anh do la dua code chua duoc kiem len may that.
+        # Release duoc tao TRUOC khi docker-image.yml cua upstream day anh len
+        # Docker Hub xong -> phai kiem anh co that, khong thi pull hong tren vpn4.
         run: |
-          REPO=vanbienperu3107/cliproxy_mod
-          SHA=""
-          for CAND in $(gh run list --repo "$REPO" --workflow fork-image.yml --branch main --status success --limit 10 --json headSha --jq '.[].headSha'); do
-            OK=$(gh run list --repo "$REPO" --workflow fork-ci.yml --branch main --commit "$CAND" --status success --limit 1 --json databaseId --jq 'length')
-            echo "  ung vien $(echo "$CAND" | cut -c1-7): fork-ci xanh = $OK"
-            if [ "$OK" = "1" ]; then SHA="$CAND"; break; fi
-          done
-          if [ -z "$SHA" ]; then echo "::error::Khong co sha nao tren main cua fork co ca fork-image lan fork-ci xanh"; exit 1; fi
-          LATEST="main-$(echo "$SHA" | cut -c1-7)"
+          LATEST=$(gh release view --repo router-for-me/CLIProxyAPI --json tagName --jq .tagName)
+          test -n "$LATEST" || { echo "::error::Khong doc duoc release upstream"; exit 1; }
+          curl -fsS -o /dev/null "https://hub.docker.com/v2/repositories/eceasy/cli-proxy-api/tags/$LATEST" \
+            || { echo "::error::Release $LATEST chua co anh eceasy/cli-proxy-api:$LATEST tren Docker Hub — thu lai sau"; exit 1; }
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
-          echo "Anh fork moi nhat: ghcr.io/vanbienperu3107/cliproxy_mod:$LATEST"
+          echo "Anh upstream moi nhat: eceasy/cli-proxy-api:$LATEST"
 
-      # HAI step, va su phan cong giua chung la co y.
-      #
-      # appleboy/ssh-action@v1.2.0 KHONG co `capture_stdout` — input do chi ton
-      # tai o ban moi hon (README tren nhanh master mo ta no, nhung ban duoc pin
-      # o day thi khong; runner chi keu mot dong ##[warning] "Unexpected input"
-      # roi chay tiep, output rong, va buoc sau chet vi ly do trong khong lien
-      # quan). Do duoc o run 34382779241.
-      #
-      # Nen ta khong mang chuoi ve runner nua, ma de vpn4 TU SO SANH va tra loi
-      # bang exit code. Kenh dan ket qua ve la `steps.cmp.outcome`.
-      #
-      # Step 1 khong `continue-on-error`: SSH hong, container chet, docker loi —
-      # tat ca deu phai la DO THAT o day, va deu dung workflow. Nho vay khi sang
-      # step 2 thi ta da BIET la SSH thong va `docker inspect` chay duoc, nen
-      # `failure` cua no chi con MOT nghia duy nhat: tag khac nhau.
+      # HAI step, phan cong co y (appleboy/ssh-action@v1.2.0 khong co
+      # capture_stdout, run 34382779241): step 1 KHONG continue-on-error nen SSH
+      # hong / container chet deu la DO THAT; sang step 2 thi `failure` chi con
+      # MOT nghia: anh dang chay khac tag moi nhat.
       - name: Doc anh cliproxy dang chay tren vpn4
         uses: appleboy/ssh-action@v1.2.0
         with:
@@ -127,7 +96,7 @@ jobs:
           script_stop: true
           envs: LATEST
           script: |
-            docker inspect -f '{{.Config.Image}}' cliproxy | grep -q ":$LATEST$"
+            docker inspect -f '{{.Config.Image}}' cliproxy | grep -q "^eceasy/cli-proxy-api:$LATEST$"
         env:
           LATEST: ${{ steps.hub.outputs.latest }}
 
@@ -136,32 +105,10 @@ jobs:
           echo "So sanh tren vpn4: ${{ steps.cmp.outcome }} (success = dang chay dung tag moi nhat)"
           test "${{ steps.cmp.outcome }}" != "success" || echo "Khong co ban moi — bo qua."
 
-      - name: Dispatch deploy voi tag moi va cho ket qua
-        if: steps.cmp.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LATEST: ${{ steps.hub.outputs.latest }}
-        run: |
-          T0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          gh workflow run deploy-cliproxy.yml --repo "$GITHUB_REPOSITORY" --ref main -f image_tag="$LATEST"
-          # gh workflow run khong tra run id, nen phai tu tim run cua CHINH minh.
-          # Khong lay "run moi nhat" tron: 2026-09-11 mot lan dispatch tay (tai khoan
-          # nguoi) roi vao dung luc do, workflow nay theo doi nham run bi huy va bao
-          # do trong khi deploy that da xanh (run 34552292413). Loc: do bot tao VA tao
-          # sau thoi diem dispatch, lay run cu nhat trong so do.
-          sleep 20
-          RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-cliproxy.yml --event workflow_dispatch --limit 10 --json databaseId,createdAt,headBranch --jq "[.[] | select(.createdAt >= \"$T0\")] | sort_by(.createdAt) | .[0].databaseId")
-          ACTOR=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .triggering_actor.login 2>/dev/null || echo "?")
-          test "$ACTOR" = "github-actions[bot]" || echo "::warning::Run $RUN_ID do $ACTOR tao, khong phai bot - co the co dispatch tay chen vao"
-          echo "Theo doi run $RUN_ID"
-          gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status --interval 30
-
-      # Thay cho buoc "ghi lai variable" cu: doc lai tu may that.
-      #
-      # Ghi mot con so vao variable chi noi rang ta TIN la da deploy xong; doc lai
-      # anh dang chay noi rang no DA chay that. Va vi lan sau cung so bang chinh
-      # phep doc nay, khong con cho nao de hai ban ghi lech nhau.
-      - name: Xac minh vpn4 da chay tag moi
+      # Script SSH: KHONG heredoc, KHONG if/else (ssh-action chen dong kiem tra exit
+      # code sau MOI dong — xem test_cliproxy_config.py). Moi buoc co the bo qua deu
+      # viet dang `test ... || lenh` de dong do luon tra 0.
+      - name: Doi anh tren vpn4 (verify + tu rollback)
         if: steps.cmp.outcome == 'failure'
         uses: appleboy/ssh-action@v1.2.0
         with:
@@ -170,9 +117,35 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || '22' }}
           script_stop: true
-          envs: LATEST
+          command_timeout: 10m
+          envs: LATEST,DEPLOY_PATH,CLIPROXY_API_KEY
           script: |
-            docker inspect -f '{{.Config.Image}}' cliproxy
-            docker inspect -f '{{.Config.Image}}' cliproxy | grep -q ":$LATEST$"
+            set -e
+            SUDO=""; test "$(id -u)" -eq 0 || SUDO="sudo"
+            cd "$DEPLOY_PATH/cliproxy"
+            PREV=$($SUDO docker inspect -f '{{.Config.Image}}' cliproxy)
+            NEW="eceasy/cli-proxy-api:$LATEST"
+            echo "==> $PREV -> $NEW"
+            cp -a .env ".env.bak-autoupdate-$(date +%Y%m%d-%H%M%S)"
+            sed -i "s#^CLIPROXY_IMAGE=.*#CLIPROXY_IMAGE=$NEW#" .env
+            grep -qx "CLIPROXY_IMAGE=$NEW" .env
+            OK=1
+            $SUDO docker compose pull cliproxy || OK=0
+            test "$OK" = 0 || $SUDO docker compose up -d --no-deps cliproxy || OK=0
+            for _ in $(seq 1 24); do test "$($SUDO docker inspect -f '{{.State.Health.Status}}' cliproxy 2>/dev/null)" = healthy && break; sleep 5; done
+            H=$($SUDO docker inspect -f '{{.State.Health.Status}}' cliproxy 2>/dev/null || echo none); test "$H" = healthy || OK=0
+            NOKEY=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:28417/v1/models || echo 000); test "$NOKEY" = 401 || OK=0
+            WITHKEY=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Authorization: Bearer $CLIPROXY_API_KEY" http://127.0.0.1:28417/v1/models || echo 000); test "$WITHKEY" = 200 || OK=0
+            $SUDO docker logs cliproxy 2>&1 | grep -q 'plugin registered plugin_id=model-fallback-router' || OK=0
+            echo "  health=$H khong-key=$NOKEY co-key=$WITHKEY -> ok=$OK"
+            $SUDO docker logs cliproxy 2>&1 | grep -E 'plugin registered' | tail -10 || true
+            test "$OK" = 1 || echo "::error::Anh moi $NEW khong dat — rollback ve $PREV"
+            test "$OK" = 1 || $SUDO docker logs --tail 60 cliproxy 2>&1 || true
+            test "$OK" = 1 || sed -i "s#^CLIPROXY_IMAGE=.*#CLIPROXY_IMAGE=$PREV#" .env
+            test "$OK" = 1 || $SUDO docker compose up -d --no-deps cliproxy
+            test "$OK" = 1 || exit 1
+            echo "==> Da chay $NEW"
         env:
           LATEST: ${{ steps.hub.outputs.latest }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          CLIPROXY_API_KEY: ${{ secrets.CLIPROXY_API_KEY }}
