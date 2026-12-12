@@ -113,7 +113,10 @@ jobs:
             echo "==> [6/7] Bat HAProxy + caddy (gianh cong 443)"
             cd "$DEPLOY_PATH/edge-vpn4"
             $SUDO docker compose pull
-            $SUDO docker compose run --rm --no-deps haproxy haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+            # KHONG dung `docker compose run haproxy`: no ke thua ipv4_address 172.23.0.3 cua
+            # haproxy dang chay -> "Address already in use" (su co 2026-12-12). Validate bang docker run thuong.
+            HIMG=$($SUDO docker compose config --images | grep -m1 haproxy)
+            $SUDO docker run --rm -v "$DEPLOY_PATH/edge-vpn4/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" "$HIMG" haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
             # --force-recreate BAT BUOC: haproxy.cfg va Caddyfile la bind mount, doc
             # NGAY LUC TIEN TRINH KHOI DONG. `up -d` khong tu nhan dien noi dung file
             # mount doi (chi so sanh hash dinh nghia service/image/env) nen sua xong
