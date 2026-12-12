@@ -51,6 +51,11 @@ services:
     image: ${EDGE_CADDY_IMAGE:-caddy:2.11.9-alpine}
     container_name: caddy-edge
     restart: unless-stopped
+    # Hash bcrypt basic_auth cua webtool: lay tu .env tren vpn4 (KHONG commit, repo public).
+    # Gia tri trong .env phai dat trong nhay don vi bcrypt co ky tu $. Thieu bien thi
+    # Caddyfile dung hash mac dinh cua mat khau ngau nhien da bo -> webtool khoa (fail closed).
+    environment:
+      WEBTOOL_BASICAUTH_HASH: ${WEBTOOL_BASICAUTH_HASH:-}
     # Khong publish cong nao ra host: chi nginx goi toi, qua mang edge.
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

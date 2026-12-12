@@ -329,6 +329,42 @@ https://openvking.hangocthanh.io.vn:8457 {
    disable_http_challenge
   }
  }
+ # OpenViking signed local-file upload (token one-shot do add_resource cap). Khong qua SSO:
+ # chi dung POST + path nay + co ?token=. Moi request khac van di qua oauth2 nhu cu.
+ @ovupload {
+  method POST
+  path /api/v1/resources/temp_upload
+  query token=*
+ }
+ handle @ovupload {
+  request_body {
+   max_size 100MB
+  }
+  reverse_proxy 172.31.250.37:19331 {
+   flush_interval -1
+   transport http {
+    response_header_timeout 150s
+   }
+  }
+ }
+ # ov-upload v2 (kb-ingest): token mot lan do kb-ingest__submit cap, gan sha256+size. Khong qua SSO.
+ # Dich: ingest-upload CT108 (nft chi nhan tu 172.31.250.1 = vpn4 qua gateway SNAT, va CT104).
+ @kbingest {
+  method POST
+  path /api/v1/ingest/upload
+  query token=*
+ }
+ handle @kbingest {
+  request_body {
+   max_size 100MB
+  }
+  reverse_proxy 172.31.250.38:18091 {
+   flush_interval -1
+   transport http {
+    response_header_timeout 300s
+   }
+  }
+ }
  handle /oauth2/* {
   reverse_proxy openvking-oauth2-proxy:4180
  }
@@ -351,6 +387,44 @@ https://openvking.hangocthanh.io.vn:8457 {
  }
  log {
   output stdout
-  format json
+  # xoa token upload khoi access log
+  format filter {
+   wrap json
+   fields {
+    request>uri query {
+     delete token
+    }
+   }
+  }
  }
+}
+
+https://webtool.hangocthanh.io.vn:8458 {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	# WebTool Bitel 10.121.20.152:8888 qua tailnet (subnet router itop-thanhhn5 100.64.0.21)
+	basic_auth {
+		thanh {$WEBTOOL_BASICAUTH_HASH:$2a$14$V22CgtKJ.ZUivgcNbqsXm../7RA7bVjsFRDJfh4b9nrSqU6yTP86O}
+	}
+
+	@root path /
+	redir @root /WebTool/index.xhtml 302
+
+	reverse_proxy 10.121.20.152:8888 {
+		transport http {
+			dial_timeout 10s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/webtool-access.log {
+			roll_size 10MiB
+			roll_keep 3
+		}
+		format json
+	}
 }
