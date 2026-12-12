@@ -64,8 +64,12 @@ services:
       - caddy_edge_config:/config
       - caddy_edge_logs:/var/log/caddy   # log opencode ra file cho fail2ban doc
     networks:
-      - edge
-      - portainer_proxy
+      edge:
+        # GHIM IP (su co 2026-12-12): de IP dong thi khi recreate caddy-edge co the
+        # khoi dong truoc va chiem 172.23.0.3 cua haproxy -> haproxy ket o Created,
+        # 443 chet, mat aiops. IP co dinh 172.23.0.6 thi khong bao gio dung .3.
+        ipv4_address: 172.23.0.6
+      portainer_proxy: {}
     mem_limit: 256m
     logging:
       driver: json-file
