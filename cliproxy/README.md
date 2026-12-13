@@ -186,12 +186,29 @@ Theo thứ tự đáng làm:
 3. **Bật TLS**: đặt cert/key vào `cliproxy/` rồi sửa `tls.enable: true` trong
    `config.template.yaml`. Không dùng chung cert của derper được vì derper giữ
    autocert cache riêng và tự gia hạn.
-4. **Management API + trang quản trị**: `allow-remote: true`, `disable-control-panel: false`
-   (từ 2026-09-10). Mở `https://cliproxy.hangocthanh.io.vn/management.html`, đăng nhập bằng
-   `CLIPROXY_MGMT_KEY`. Lần truy cập đầu proxy tự tải `management.html` từ GitHub về
-   `/CLIProxyAPI/static` (container cần ra Internet). Sai key 5 lần → IP bị ban 30 phút.
-   Chỉ bật `allow-remote` khi đi qua TLS (đường 443 qua caddy-edge); đổi key = xoay secret
-   rồi chạy lại `deploy-cliproxy.yml`. Muốn đóng lại: đặt về `false`/`true` và deploy.
+4. **Management API chỉ nhận loopback** (từ 2026-12-12, trước đó `allow-remote: true`
+   từ 2026-09-10): `allow-remote: false`, gọi từ 443, 28417 hay tailnet đều nhận 403,
+   trang `/management.html` vẫn tải được nhưng không đăng nhập được. Gọi từ host vpn4 bằng
+   cách vào network namespace của container:
+   `sudo nsenter --net=/proc/$(docker inspect -f '{{.State.Pid}}' cliproxy)/ns/net curl -H "Authorization: Bearer <key>" http://127.0.0.1:8317/v0/management/config`.
+   Deploy dùng cách này trong `pgstore.sh` (`mgmt_keys`). Plugin `cliproxy-models` của
+   OpenCode2 và các workflow `verify-cliproxy-v8`, `verify-credential-round-robin`,
+   `configure-cliproxy-quota-failover` gọi management từ xa nên sẽ nhận 403.
+   Muốn mở lại: đặt `allow-remote: true` trong template, sửa test
+   `test_management_chi_nhan_loopback`, rồi deploy.
+5. **Reset cooldown hằng ngày** chạy trên vpn4, không còn trên GitHub
+   (`cliproxy/reset-cooldowns/`): timer `cliproxy-reset-cooldowns.timer` 03:00 UTC →
+   `/usr/local/sbin/cliproxy-reset-cooldowns` (nsenter) → `reset.py` (đồng bộ plugin
+   model-fallback-router, `reset-quota` từng credential claude/codex). Key ở
+   `/etc/cliproxy-reset/mgmt.key` (root 600). Cài:
+   ```bash
+   install -d -m 700 /etc/cliproxy-reset /usr/local/lib/cliproxy-reset
+   install -m 700 reset.py /usr/local/lib/cliproxy-reset/reset.py
+   install -m 700 cliproxy-reset-cooldowns /usr/local/sbin/
+   install -m 644 cliproxy-reset-cooldowns.service cliproxy-reset-cooldowns.timer /etc/systemd/system/
+   systemctl daemon-reload && systemctl enable --now cliproxy-reset-cooldowns.timer
+   /usr/local/sbin/cliproxy-reset-cooldowns --dry-run   # chỉ GET
+   ```
 
 ## 7. Vận hành
 

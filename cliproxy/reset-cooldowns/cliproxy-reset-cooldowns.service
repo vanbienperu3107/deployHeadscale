@@ -1,0 +1,7 @@
+[Unit]
+Description=Reset cooldown CLIProxy (claude + codex) qua loopback container
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cliproxy-reset-cooldowns

@@ -258,16 +258,16 @@ def test_template_chi_chua_placeholder_khong_chua_key_that():
     assert "sk-" not in raw, "phat hien chuoi giong API key that trong template"
 
 
-def test_management_mo_ra_internet_phai_co_secret_key():
-    """2026-09-10: user chon mo trang quan tri /management.html ra Internet (qua TLS 443).
-    allow-remote=true chi an toan khi secret-key luon duoc dien (deploy chan key rong)."""
+def test_management_chi_nhan_loopback():
+    """2026-12-12: user "bo allow remote". Management API tung mo ra Internet qua cong
+    28417 HTTP thuan (key di cleartext) va 443; nay chi nhan loopback cua container.
+    Template bat lai allow-remote thi lan deploy sau se mo lai lo nay."""
     rm = load_template()["remote-management"]
-    if rm["allow-remote"]:
-        assert rm["secret-key"] == "__MANAGEMENT_KEY__", (
-            "allow-remote=true bat buoc secret-key lay tu secrets.CLIPROXY_MGMT_KEY"
-        )
-    assert rm["disable-control-panel"] is False, (
-        "trang quan tri /management.html phai duoc bat"
+    assert rm["allow-remote"] is False, (
+        "allow-remote phai la false: goi management tu host qua nsenter (pgstore.sh mgmt_keys)"
+    )
+    assert rm["secret-key"] == "__MANAGEMENT_KEY__", (
+        "secret-key van lay tu secrets.CLIPROXY_MGMT_KEY (rong = tat han API)"
     )
 
 

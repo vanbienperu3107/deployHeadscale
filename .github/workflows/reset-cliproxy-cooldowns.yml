@@ -19,10 +19,15 @@ name: Reset CLIProxy cooldowns (claude + codex)
 #   cua so quota codex/claude ma run 39814322604 phat hien se het; run nay se
 #   tu xac nhan probe gpt-5.6-terra 200 that (issue #148: doi chieu truoc/sau
 #   khi nang v8).
+#
+# 2026-12-12: management.allow-remote = false -> runner GitHub KHONG goi duoc
+# /v0/management nua. Buoc dong bo plugin fallback + reset-quota chuyen sang timer
+# tren vpn4 (cliproxy/reset-cooldowns/, 03:00 UTC, goi qua loopback container).
+# Workflow nay chi con probe /v1 sau do 10 phut.
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 3 * * *'
+    - cron: '10 3 * * *'
 
 permissions:
   contents: read
@@ -33,60 +38,9 @@ concurrency:
 
 jobs:
   reset:
-    name: Reset cooldowns (claude + codex) + probe
+    name: Probe sau reset cooldowns (reset chay tren vpn4)
     runs-on: ubuntu-latest
     steps:
-      # Neu plugin fallback DANG soong tren config live (xem test_*) thi dong bo
-      # fallback_models. Doi so khop template: gpt-5.5/gpt-5.4 da bi OpenAI rut
-      # khoi catalog Codex — dieu tra run 39804597093 xac nhan /v1/models con
-      # gpt-5.6-terra cung khong con gpt-5.5 su thuc dang vao cap quay ngang do.
-      - name: Dong bo config fallback (model-fallback-router)
-        env:
-          BASE_URL: https://cliproxy.hangocthanh.io.vn
-          MGMT_KEY: ${{ secrets.CLIPROXY_MGMT_KEY }}
-        run: |
-          test -n "$MGMT_KEY"
-          CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -H "Authorization: Bearer $MGMT_KEY" "$BASE_URL/v0/management/plugins/model-fallback-router/config" || true); CODE=${CODE:-000}
-          echo "GET plugins/model-fallback-router/config -> HTTP $CODE"
-          if [ "$CODE" != "200" ]; then
-            echo "Plugin khong chay o config live -> bo qua chung minh doi nua template khong thua hai tac du nhu lan deploy nay doi template da thay."
-            exit 0
-          fi
-          DATA='{"enabled":true,"priority":100,"rules":[{"name":"claude_rate_limit_fallback","source_formats":["claude","anthropic","openai","chat-completions"],"models":["claude-*"],"primary_model":"$requested","fallback_models":["gpt-5.6-terra"]}],"fallback":{"enabled":true,"cooldown_seconds":300,"fallback_on_status":[401,403,408,409,429,500,502,503,504],"no_fallback_on_status":[400,404,422]}}'
-          PUT_CODE=$(curl -sS -o /tmp/put.json -w '%{http_code}' --max-time 30 -H "Authorization: Bearer $MGMT_KEY" -H "Content-Type: application/json" --data "$DATA" "$BASE_URL/v0/management/plugins/model-fallback-router/config" || true); PUT_CODE=${PUT_CODE:-000}
-          echo "PUT plugins/model-fallback-router/config -> HTTP $PUT_CODE"
-          if [ "$PUT_CODE" != "200" ]; then
-            # KHONG fatal: config live da co plugin (GET 200 o tren) va template
-            # deploy la nguon on dinh. Run 39814322604: PUT 400 lam run DO oan
-            # du plugin van sync tu template du. Ghi lai body de chuan doan.
-            echo "::warning::PUT plugin config HTTP $PUT_CODE — khong chan, xem body"
-            head -c 600 /tmp/put.json; echo
-          else
-            curl -fsS --max-time 30 -H "Authorization: Bearer $MGMT_KEY" "$BASE_URL/v0/management/plugins/model-fallback-router/config" | python3 -c "import json,sys;d=json.load(sys.stdin);print('live fallback_models =',d.get('rules',[{}])[0].get('fallback_models'))"
-          fi
-
-      - name: Reset moi credential claude + codex
-        env:
-          BASE_URL: https://cliproxy.hangocthanh.io.vn
-          MGMT_KEY: ${{ secrets.CLIPROXY_MGMT_KEY }}
-        run: |
-          test -n "$MGMT_KEY"
-          curl -fsS --max-time 30 -H "Authorization: Bearer $MGMT_KEY" "$BASE_URL/v0/management/auth-files" -o /tmp/auth-files.json
-          python3 -c "import json;d=json.load(open('/tmp/auth-files.json'));xs=[(x['auth_index'],x['provider']) for x in d.get('files',[]) if str(x.get('provider','')).lower() in ('claude','codex') and x.get('auth_index')];open('/tmp/indexes','w').write(''.join('%s %s\n'%(p,i) for (i,p) in xs));print('Claude+Codex credentials:',len(xs))"
-          test -s /tmp/indexes
-          echo "--- trang thai truoc reset ---"
-          python3 -c "import json;d=json.load(open('/tmp/auth-files.json'));print('\n'.join('%-10s %-14s %s'%(x.get('provider'),x.get('status',''),x.get('label','')) for x in d.get('files',[]) if str(x.get('provider','')).lower() in ('claude','codex')))"
-          while IFS=' ' read -r PROVIDER AUTH_INDEX; do
-            test -n "$AUTH_INDEX" || continue
-            python3 -c "import json,sys;open('/tmp/reset.json','w').write(json.dumps({'auth_index':sys.argv[1]}))" "$AUTH_INDEX"
-            echo "[$PROVIDER] reset $AUTH_INDEX:"
-            curl -fsS --max-time 30 -H "Authorization: Bearer $MGMT_KEY" -H "Content-Type: application/json" --data-binary @/tmp/reset.json "$BASE_URL/v0/management/reset-quota"
-            echo
-          done < /tmp/indexes
-          echo "--- trang thai sau reset (doc lai tu API) ---"
-          curl -fsS --max-time 30 -H "Authorization: Bearer $MGMT_KEY" "$BASE_URL/v0/management/auth-files" -o /tmp/auth-after.json
-          python3 -c "import json;d=json.load(open('/tmp/auth-after.json'));print('\n'.join('%-10s %-14s %s'%(x.get('provider'),x.get('status',''),x.get('label','')) for x in d.get('files',[]) if str(x.get('provider','')).lower() in ('claude','codex')))"
-
       # Ket qua run 39810529521 (2026-10-22): sau reset-quota, codex error ->
       # active ben proxy, nhung request dau tien van bi upstream tra
       # "usage_limit reached" THAT (khong phai cooldown proxy) va lan goi sau

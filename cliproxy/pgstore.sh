@@ -41,6 +41,24 @@ export CLIPROXY_PUBLIC_PORT="$API_PORT"
 
 log() { echo "  [pgstore] $*"; }
 
+# Management API chi nhan loopback cua container (allow-remote: false tu 2026-12-12),
+# nen sync/check chay trong network namespace cua container cliproxy va goi thang
+# 127.0.0.1:8317. CLIPROXY_MGMT_KEY di qua env, khong nam tren dong lenh.
+mgmt_keys() {
+  local pid
+  pid=$($SUDO docker inspect -f '{{.State.Pid}}' cliproxy)
+  if [ -z "$pid" ] || [ "$pid" = "0" ]; then
+    echo "container cliproxy khong chay" >&2
+    return 1
+  fi
+  if [ -n "$SUDO" ]; then
+    CLIPROXY_BASE_URL=http://127.0.0.1:8317 $SUDO --preserve-env=CLIPROXY_MGMT_KEY,CLIPROXY_BASE_URL \
+      nsenter --net="/proc/$pid/ns/net" python3 pgstore-keys.py "$@"
+  else
+    CLIPROXY_BASE_URL=http://127.0.0.1:8317 nsenter --net="/proc/$pid/ns/net" python3 pgstore-keys.py "$@"
+  fi
+}
+
 # Spool do proxy (root trong container) ghi voi quyen 0700 -> user deploy khong
 # phai root thi phai doc qua sudo, roi tra quyen so huu ve user deploy.
 spool_pull() {
@@ -222,8 +240,8 @@ rollback() {
   $SUDO docker compose up -d --force-recreate --no-deps cliproxy
   # Sau rollback van phai bao dam khoa cu dung duoc. Bo qua sync neu management
   # key da bi tu choi (moi lan sai la mot buoc toi lenh ban IP 30 phut).
-  if [ "${MGMT_REJECTED:-0}" != "1" ]; then python3 pgstore-keys.py sync "$WANTED" || true; fi
-  python3 pgstore-keys.py check "$WANTED" || true
+  if [ "${MGMT_REJECTED:-0}" != "1" ]; then mgmt_keys sync "$WANTED" || true; fi
+  mgmt_keys check "$WANTED" || true
   log "da quay ve config.yaml + auths/"
   exit 1
 }
@@ -251,7 +269,7 @@ verify() {
   # Khoa cu: them khoa thieu (vao DB hoac config.yaml, tuy kho dang bat) roi goi
   # that bang TUNG khoa.
   local rc=0
-  python3 pgstore-keys.py sync "$WANTED" || rc=$?
+  mgmt_keys sync "$WANTED" || rc=$?
   if [ "$rc" = "3" ]; then
     # Management key lech (vd doi tren web ma chua cap nhat secret). Khong phai loi
     # cua kho: KHONG rollback, van kiem khoa ben duoi; neu khoa cu con chay thi chi canh bao.
@@ -262,7 +280,7 @@ verify() {
     echo "::error::Khong them lai duoc khoa cu qua Management API"
     exit 1
   fi
-  if ! python3 pgstore-keys.py check "$WANTED"; then
+  if ! mgmt_keys check "$WANTED"; then
     if [ -n "$dsn" ]; then rollback "Co khoa cu khong con goi duoc sau khi bat PGSTORE"; fi
     echo "::error::Co khoa cu khong con goi duoc"
     exit 1

@@ -1,0 +1,9 @@
+[Unit]
+Description=Reset cooldown CLIProxy hang ngay 03:00 UTC (thay workflow GitHub)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

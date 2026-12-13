@@ -16,11 +16,13 @@ tls:
   cert: ""
   key: ""
 
-# Management API (/v0/management) + trang quan tri /management.html: mo ra Internet
-# qua https://cliproxy.hangocthanh.io.vn/management.html, bao ve bang secret-key
-# (CLIPROXY_MGMT_KEY; sai 5 lan => ban IP 30 phut). secret-key rong => tat han API nay.
+# Management API (/v0/management): CHI nhan loopback cua container (quyet dinh
+# nguoi dung 2026-12-12: "bo allow remote"). Goi tu ngoai (443, 28417, tailnet) -> 403.
+# Script tren host vao network namespace cua container bang nsenter roi goi
+# http://127.0.0.1:8317 (pgstore.sh mgmt_keys, reset-cooldowns/). secret-key van
+# bat buoc (CLIPROXY_MGMT_KEY); rong => tat han API nay.
 remote-management:
-  allow-remote: true
+  allow-remote: false
   secret-key: "__MANAGEMENT_KEY__"
   # Tai control panel tu GitHub ve lan dau truy cap /management.html.
   disable-control-panel: false

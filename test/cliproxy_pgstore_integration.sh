@@ -119,8 +119,11 @@ case "$cfg" in *"AIzaSy-ci-web-added"*) ;; *) echo "::error::Gemini key them tay
 
 echo "==> [6/8] Them key qua Management API (nhu web) -> phai vao DB"
 WEB_KEY="ci-added-on-web-$RANDOM"
-curl -sf -X PATCH -H "Authorization: Bearer $MGMT" -H 'Content-Type: application/json' \
-  -d "{\"old\":\"$WEB_KEY\",\"new\":\"$WEB_KEY\"}" http://127.0.0.1:28417/v0/management/api-keys >/dev/null
+# allow-remote: false -> Management API chi nhan loopback cua container: goi tu
+# network namespace cua cliproxy (giong pgstore.sh mgmt_keys).
+CPID=$(docker inspect -f '{{.State.Pid}}' cliproxy)
+sudo nsenter --net="/proc/$CPID/ns/net" curl -sf -X PATCH -H "Authorization: Bearer $MGMT" -H 'Content-Type: application/json' \
+  -d "{\"old\":\"$WEB_KEY\",\"new\":\"$WEB_KEY\"}" http://127.0.0.1:8317/v0/management/api-keys >/dev/null
 for _ in $(seq 1 30); do
   q "SELECT content FROM cliproxy_store.config_store WHERE id='config'" | grep -q "$WEB_KEY" && break; sleep 1
 done
