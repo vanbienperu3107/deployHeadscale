@@ -472,20 +472,21 @@ def test_workflow_reset_phu_claude_va_codex_va_probe_codex():
     (model codex duy nhat con trong /v1/models — diag 39804597093); gpt-6-sol
     chi de thong tin.
     """
+    # Tu 2026-12-12 (allow-remote false) buoc management (dong bo plugin + reset-quota)
+    # chay tren vpn4 qua loopback container: cliproxy/reset-cooldowns/. Workflow chi probe.
     body = yaml.safe_load(RESET_WORKFLOW.read_text(encoding="utf-8"))
     steps = body["jobs"]["reset"]["steps"]
-    names = " ".join(s.get("name") or "" for s in steps)
-    assert "claude + codex" in names, "phai reset ca hai provider"
-    all_text = "\n".join(
-        str(s.get("name", "")) + "\n" + "\n".join(s.get("run", "").splitlines())
-        for s in steps
-    )
-    assert "model-fallback-router" in all_text, (
+    reset_dir = ROOT / "cliproxy" / "reset-cooldowns"
+    reset_py = (reset_dir / "reset.py").read_text(encoding="utf-8")
+    assert "model-fallback-router" in reset_py, (
         "phai co buoc dong bo config plugin fallback"
     )
-    assert "('claude','codex')" in all_text or '("claude", "codex")' in all_text or '"codex","claude"' in all_text, (
+    assert '("claude", "codex")' in reset_py, (
         "danh sach provider reset phai co ca claude va codex"
     )
+    assert "/reset-quota" in reset_py, "phai goi reset-quota cho tung credential"
+    timer = (reset_dir / "cliproxy-reset-cooldowns.timer").read_text(encoding="utf-8")
+    assert "OnCalendar=*-*-* 03:00:00 UTC" in timer, "reset phai chay hang ngay 03:00 UTC"
     # Gate la gpt-5.6-terra: buoc probe test CODE=200; nhung usage_limit_reached
     # la trang thai thuong nguon (chot 39814322604: window 7 ngay plan
     # prolite, con ~110-111h) -> VALID, khong cho run DO.
@@ -503,6 +504,7 @@ def test_workflow_reset_phu_claude_va_codex_va_probe_codex():
     assert "usage_limit_reached" in gate_text, (
         "gate phai chap nhan trang thai usage_limit_reached thuong nguon"
     )
-    assert "gpt-6-sol" in names + all_text, (
+    names = " ".join(s.get("name") or "" for s in steps)
+    assert "gpt-6-sol" in names, (
         "gpt-6-sol van phai duoc probe de thong tin usage limit upstream"
     )
