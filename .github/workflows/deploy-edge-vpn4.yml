@@ -188,12 +188,11 @@ jobs:
             echo "::error::Endpoint 443 khong yeu cau API key!"
             exit 1
           fi
-          # Duong cu (28417) phai con nguyen de khong lam hong may dang dung.
-          OLD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
-            -H "Authorization: Bearer $API_KEY" "http://$HOST:28417/v1/models" || true)
-          echo "Duong cu http://vpn4:28417 -> ${OLD:-000} (mong doi 200)"
-          if [ "${OLD:-000}" != "200" ]; then
-            echo "::error::Duong cu 28417 da hong"
+          # Duong cu 28417 da DONG voi Internet tu 2026-12-12 (chi bind loopback vpn4).
+          OLD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$HOST:28417/v1/models" || true)
+          echo "Duong cu http://vpn4:28417 -> ${OLD:-000} (mong doi 000 = da dong)"
+          if [ "${OLD:-000}" != "000" ]; then
+            echo "::error::Duong cu 28417 van mo ra Internet"
             exit 1
           fi
 

@@ -277,13 +277,20 @@ jobs:
           CLIPROXY_STORE_PG_PASSWORD: ${{ secrets.CLIPROXY_STORE_PG_PASSWORD }}
           DEEPSEEK_USER_TOKEN: ${{ secrets.DEEPSEEK_USER_TOKEN }}
 
-      - name: Verify tu Internet (runner goi vao 28417 cua vpn4)
+      - name: Verify tu Internet (443 qua edge; 28417 phai dong)
         env:
           HOST: ${{ secrets.SSH_HOST_VPN4 }}
           API_KEY: ${{ secrets.CLIPROXY_API_KEY }}
         run: |
+          # 2026-12-12: 28417 chi bind loopback vpn4 -> tu Internet phai KHONG ket noi duoc.
+          OPEN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$HOST:28417/v1/models" || true); OPEN=${OPEN:-000}
+          echo "GET http://vpn4:28417 tu Internet -> $OPEN (mong doi 000)"
+          if [ "$OPEN" != "000" ]; then
+            echo "::error::Cong 28417 van mo ra Internet (HTTP $OPEN)"
+            exit 1
+          fi
           CODE=$(curl -s -o /tmp/models.json -w '%{http_code}' --max-time 20 \
-            -H "Authorization: Bearer $API_KEY" "http://$HOST:28417/v1/models" || echo 000)
+            -H "Authorization: Bearer $API_KEY" "https://cliproxy.hangocthanh.io.vn/v1/models" || echo 000)
           echo "GET /v1/models tu Internet -> HTTP $CODE"
           if [ "$CODE" != "200" ]; then
             echo "::error::Khong goi duoc API tu ben ngoai (HTTP $CODE)"
@@ -292,7 +299,7 @@ jobs:
           fi
           NMODEL=$(python3 -c "import json;d=json.load(open('/tmp/models.json'));print(len(d.get('data',[])))" 2>/dev/null || echo "?")
           echo "So model kha dung: $NMODEL (0 la binh thuong khi chua login Claude/Codex)"
-          NOKEY=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "http://$HOST:28417/v1/models" || echo 000)
+          NOKEY=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://cliproxy.hangocthanh.io.vn/v1/models" || echo 000)
           echo "GET /v1/models KHONG kem key tu Internet -> HTTP $NOKEY (mong doi 401)"
           if [ "$NOKEY" = "200" ]; then
             echo "::error::Endpoint cong khai khong yeu cau API key!"
@@ -328,7 +335,7 @@ jobs:
           for i in 1 2 3 4 5; do
             CODE=$(curl -s -o /tmp/chat.json -w '%{http_code}' --max-time 120 \
               -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
-              --data-binary @/tmp/req.json "http://$HOST:28417/v1/chat/completions" || true); CODE=${CODE:-000}
+              --data-binary @/tmp/req.json "https://cliproxy.hangocthanh.io.vn/v1/chat/completions" || true); CODE=${CODE:-000}
             echo "POST /v1/chat/completions (lan $i) -> HTTP $CODE"
             if [ "$CODE" = "200" ]; then break; fi
             # usage_limit_reached (run 39811952352, 2026-10-22): MOI credential

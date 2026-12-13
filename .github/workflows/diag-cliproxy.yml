@@ -38,7 +38,7 @@ jobs:
           API_KEY: ${{ secrets.CLIPROXY_API_KEY }}
         run: |
           curl -s --max-time 20 -H "Authorization: Bearer $API_KEY" \
-            "http://$HOST:28417/v1/models" -o /tmp/models.json || true
+            "https://cliproxy.hangocthanh.io.vn/v1/models" -o /tmp/models.json || true
           python3 -c "import json;d=json.load(open('/tmp/models.json'));print('\n'.join(m['id'] for m in d.get('data',[])))" \
             2>/dev/null || head -c 400 /tmp/models.json
 
@@ -66,7 +66,7 @@ jobs:
           echo "--- goi ---"
           CODE=$(curl -s -D /tmp/head.txt -o /tmp/resp.txt -w '%{http_code}' --max-time 180 \
             -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
-            --data-binary @/tmp/req.json "http://$HOST:28417/v1/chat/completions" || true)
+            --data-binary @/tmp/req.json "https://cliproxy.hangocthanh.io.vn/v1/chat/completions" || true)
           echo "HTTP ${CODE:-000}  (thoi gian phan hoi o tren)"
           echo "--- response headers ---"
           cat /tmp/head.txt || true

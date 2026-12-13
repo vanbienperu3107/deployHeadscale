@@ -93,8 +93,12 @@ def test_publish_cong_la_cong_it_dung_khong_phai_mac_dinh():
     Neu vo tinh publish lai 8317 thi tac dung do mat sach.
     """
     ports = service()["ports"]
-    assert f"{PUBLIC_PORT}:{CONTAINER_PORT}" in ports, (
-        f"phai publish {PUBLIC_PORT} -> {CONTAINER_PORT}: {ports}"
+    # 2026-12-12: 28417 chi con loopback (HTTP thuan ra Internet = key cleartext).
+    assert f"127.0.0.1:{PUBLIC_PORT}:{CONTAINER_PORT}" in ports, (
+        f"phai publish 127.0.0.1:{PUBLIC_PORT} -> {CONTAINER_PORT}: {ports}"
+    )
+    assert f"{PUBLIC_PORT}:{CONTAINER_PORT}" not in ports, (
+        f"khong duoc publish {PUBLIC_PORT} tren moi interface (0.0.0.0): {ports}"
     )
     assert f"{CONTAINER_PORT}:{CONTAINER_PORT}" not in ports, (
         f"khong duoc publish cong mac dinh {CONTAINER_PORT} ra ngoai: {ports}"
@@ -220,6 +224,14 @@ def test_cong_publish_khong_lech_giua_compose_workflow_va_integration():
         assert f":{PUBLIC_PORT}/" in body, (
             f"{name} phai goi vao cong publish {PUBLIC_PORT}"
         )
+        # 28417 da dong voi Internet: goi $HOST:28417 chi duoc la phep thu
+        # "phai khong ket noi duoc" (dong do luon co '000').
+        for line in body.splitlines():
+            if "$HOST:" + PUBLIC_PORT in line:
+                assert "000" in line, (
+                    f"{name} con goi $HOST:{PUBLIC_PORT} tu Internet nhu endpoint that: "
+                    f"{line.strip()!r}"
+                )
         # Cong mac dinh chi duoc xuat hien o phep thu "phai khong ket noi duoc"
         # (dong do luon co '000'), khong duoc dung lam endpoint that.
         for line in body.splitlines():
