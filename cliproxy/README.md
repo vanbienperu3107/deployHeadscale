@@ -6,7 +6,7 @@ agent, wikiAgent, script…) gọi được mà không cần API key trả tiề
 
 - Upstream: [router-for-me/CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
 - Host: **vpn4** (`149.104.66.174` / `vpn4.hangocthanh.io.vn`)
-- Endpoint: `http://<vpn4>:28417` — **công khai**, xác thực bằng API key
+- Endpoint: `https://cliproxy.hangocthanh.io.vn` (443 qua edge) hoặc tailnet `http://100.64.0.4:8317`. Cổng `28417` **chỉ bind 127.0.0.1 của vpn4** từ 2026-12-12 (trước đó mở HTTP thuần ra Internet, key đi cleartext, log 27h chỉ có bot quét); xác thực bằng API key
 - Deploy: workflow [`deploy-cliproxy.yml`](../.github/workflows/deploy-cliproxy.yml) (`workflow_dispatch`)
 
 ## 1. Vì sao cổng 28417 mà không phải 443 hay 8317
