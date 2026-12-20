@@ -42,21 +42,13 @@ jobs:
             $SUDO mv "$TEMP" "$TARGET"
             printf '<!doctype html><title>UI previews</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;margin:3rem;max-width:48rem}a{display:block;padding:.6rem 0}</style><h1>UI previews</h1><a href="/%s/">Latest preview</a>' "$SLUG" | $SUDO tee "$PREVIEW_ROOT/index.html" >/dev/null
 
-            $SUDO docker compose up -d --no-deps --force-recreate ui-preview
-            $SUDO docker network connect memory-stack_memnet ui-preview 2>/dev/null || true
-
-            CADDYFILE=/home/thanh/memory-stack/Caddyfile
-            BACKUP=/home/thanh/memory-stack/Caddyfile.preview-backup
-            $SUDO test -f "$CADDYFILE"
-            $SUDO cp "$CADDYFILE" "$BACKUP"
-            if ! $SUDO grep -q '^view\.hangocthanh\.io\.vn {' "$CADDYFILE"; then
-              printf '\nview.hangocthanh.io.vn {\n    encode gzip\n    reverse_proxy ui-preview:8080\n}\n' | $SUDO tee -a "$CADDYFILE" >/dev/null
-            fi
-            if ! $SUDO docker exec memory-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
-              $SUDO cp "$BACKUP" "$CADDYFILE"
-              exit 1
-            fi
-            $SUDO docker restart memory-caddy
+            # ui-preview chay tren miami tu 2026-12-19 (/opt/ui-preview, 100.64.0.108:8091);
+            # memory-caddy (view.hangocthanh.io.vn) da proxy sang do. Ban tren vpn6 chi la
+            # staging/lich su. Day qua tailnet bang khoa rieng: authorized_keys tren miami
+            # ep lenh `tar -C /opt/ui-preview/srv -xzf -` va chi nhan tu 100.64.0.7.
+            KEY=/root/.ssh/id_ed25519_ui_preview
+            $SUDO test -s "$KEY" || { echo "::error::thieu $KEY tren vpn6 (khoa day preview sang miami)"; exit 1; }
+            $SUDO tar -C "$PREVIEW_ROOT" -czf - "$SLUG" index.html | $SUDO ssh -i "$KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new root@100.64.0.108
             URL="https://view.hangocthanh.io.vn/$SLUG/"
             for _ in $(seq 1 30); do
               code=$(curl -k -sS -o /dev/null -w '%{http_code}' --resolve view.hangocthanh.io.vn:443:127.0.0.1 "$URL" || true)

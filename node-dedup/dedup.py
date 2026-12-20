@@ -219,6 +219,41 @@ def normalize(raw_nodes):
     return out
 
 
+_DNS_SEPARATORS = b" .@_"
+
+
+def dns_label(hostname):
+    """Ten node hop le lam DNS label, theo dnsname.SanitizeHostname cua Tailscale
+    (headscale dung ham nay de tao given_name) nhung GIU chu hoa: headscale chap
+    nhan label chu hoa khi rename, va dedup von giu dung chu cua hostname.
+
+    Hostname may Mac/iPhone thuong co dau cach va chu co dau ("MacBook Air cua
+    Thanh" co dau) -> rename nguyen van bi tu choi (URL loi / khong phai DNS
+    label). Byte non-ASCII bi bo, dau cach . @ _ giua ten thanh '-'.
+    """
+    for suf in (".local", ".localdomain", ".lan"):
+        if hostname.endswith(suf):
+            hostname = hostname[: -len(suf)]
+    b = hostname.encode("utf-8")
+    start, end = 0, min(len(b), 63)
+
+    def alnum(c):
+        return (48 <= c <= 57) or (65 <= c <= 90) or (97 <= c <= 122)
+
+    while start < end and not alnum(b[start]):
+        start += 1
+    while start < end and not alnum(b[end - 1]):
+        end -= 1
+    out = bytearray()
+    for i in range(start, end):
+        c = b[i]
+        if i not in (start, end - 1) and c in _DNS_SEPARATORS:
+            out.append(ord("-"))
+        elif alnum(c) or c == ord("-"):
+            out.append(c)
+    return out.decode("ascii")
+
+
 def plan_actions(nodes):
     """PURE: tra ve danh sach hanh dong (delete/rename/skip). Test doc lap duoc."""
     groups = {}
@@ -246,9 +281,10 @@ def plan_actions(nodes):
                 actions.append({"action": "delete", "id": n["id"],
                                 "name": n["given_name"],
                                 "reason": "trung hostname '%s' (user %s)" % (hostname, user)})
-        if keeper["given_name"] != hostname:
+        target = dns_label(hostname)
+        if target and keeper["given_name"] != target:
             actions.append({"action": "rename", "id": keeper["id"],
-                            "from": keeper["given_name"], "to": hostname})
+                            "from": keeper["given_name"], "to": target})
     return actions
 
 
@@ -256,7 +292,8 @@ def apply_action(a):
     if a["action"] == "delete":
         _api("DELETE", "/api/v1/node/%s" % a["id"])
     elif a["action"] == "rename":
-        _api("POST", "/api/v1/node/%s/rename/%s" % (a["id"], a["to"]))
+        _api("POST", "/api/v1/node/%s/rename/%s"
+             % (a["id"], urllib.parse.quote(a["to"], safe="")))
 
 
 def plan_route_approvals(raw_nodes):

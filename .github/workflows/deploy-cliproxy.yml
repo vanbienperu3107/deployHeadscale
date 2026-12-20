@@ -55,7 +55,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || '22' }}
-          envs: DEPLOY_PATH,REPO_URL,DEPLOY_REF,CLIPROXY_API_KEY,CLIPROXY_MGMT_KEY,CLIPROXY_IMAGE,DEBUG_LOGGING,CHAT_HISTORY_DSN,PG_REMOTE_HOST,SSH_HOST_VPN6,CLIPROXY_STORE_PG_PASSWORD,DEEPSEEK_USER_TOKEN
+          envs: DEPLOY_PATH,REPO_URL,DEPLOY_REF,CLIPROXY_API_KEY,CLIPROXY_MGMT_KEY,CLIPROXY_IMAGE,DEBUG_LOGGING,CHAT_HISTORY_DSN,PG_REMOTE_HOST,CLIPROXY_STORE_PG_PASSWORD,DEEPSEEK_USER_TOKEN
           script_stop: true
           command_timeout: 15m
           script: |
@@ -168,22 +168,9 @@ jobs:
             # Compose dung ${CLIPROXY_TAILNET_IP:-127.0.0.2}: mac dinh loopback de CI
             # tren runner (khong co tailnet) van up duoc; tren vpn4 thi ghi IP that.
             printf 'CLIPROXY_TAILNET_IP=%s\n' "100.64.0.4" >> .env
-            # Duong ham Postgres cho lich su chat: IP container derp-postgres tren
-            # vpn6 (user pgtunnel chi permitopen dung IP nay) + host vpn6 qua tailnet.
-            # KHONG dung secret SSH_HOST_VPN6 o day: secret do la IP public, dung
-            # chung voi cac workflow chay tren runner (khong co tailnet).
-            printf 'PG_REMOTE_HOST=%s\n' "${PG_REMOTE_HOST:-172.21.0.2}" >> .env
-            printf 'PG_TUNNEL_HOST=%s\n' "${PG_TUNNEL_HOST:-100.64.0.7}" >> .env
-
-            # Khoa duong ham: dung LAI khoa pgtunnel da co tren may (stack opencode).
-            # Khong dua them mot ban sao khoa rieng qua GitHub secrets - moi ban sao
-            # la mot cho co the ro ri. Chi copy khi ben nay chua co.
-            mkdir -p keys
-            chmod 700 keys
-            test -s keys/pg_tunnel_key || cp /opt/opencode/keys/pg_tunnel_key keys/pg_tunnel_key 2>/dev/null || true
-            test -s keys/known_hosts || cp /opt/opencode/keys/known_hosts keys/known_hosts 2>/dev/null || true
-            chmod 600 keys/pg_tunnel_key 2>/dev/null || true
-            echo "  khoa duong ham: $(test -s keys/pg_tunnel_key && echo 'da co' || echo 'THIEU -> lich su chat khong ghi duoc')"
+            # Postgres cho lich su chat: CT103 (tu 2026-12-19), socat
+            # cliproxy-pg-tunnel chuyen thang qua route tailnet 172.31.250.0/24.
+            printf 'PG_REMOTE_HOST=%s\n' "${PG_REMOTE_HOST:-172.31.250.33}" >> .env
             # Package ghcr.io/vanbienperu3107/cliproxy_mod da dat PUBLIC (2026-09-10):
             # khong can dang nhap. Secret GHCR_PAT cu da bi registry tu choi.
             $SUDO docker compose pull
@@ -268,10 +255,9 @@ jobs:
           DEBUG_LOGGING: ${{ github.event.inputs.debug_logging || 'false' }}
           # Lich su chat. DSN rong => tinh nang tu tat, deploy van chay binh thuong.
           CHAT_HISTORY_DSN: ${{ secrets.CHAT_HISTORY_DSN }}
-          # IP container derp-postgres tren vpn6: user pgtunnel chi duoc
-          # permitopen dung IP nay, doi IP thi duong ham gay.
-          PG_REMOTE_HOST: ${{ vars.PG_REMOTE_HOST || '172.21.0.2' }}
-          SSH_HOST_VPN6: ${{ secrets.SSH_HOST_VPN6 }}
+          # Postgres CT103. Khong doc vars.PG_REMOTE_HOST: bien cu tro IP
+          # container derp-postgres tren vpn6 (da bo tu 2026-12-19).
+          PG_REMOTE_HOST: 172.31.250.33
           # Kho Postgres (PGSTORE). Rong => tat. Tao role/schema truoc bang
           # migrate-cliproxy-store.yml.
           CLIPROXY_STORE_PG_PASSWORD: ${{ secrets.CLIPROXY_STORE_PG_PASSWORD }}
