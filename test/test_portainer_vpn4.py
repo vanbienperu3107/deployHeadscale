@@ -30,7 +30,7 @@ def test_portainer_compose_exists_and_is_valid_yaml():
 def test_portainer_service_is_private_and_persistent():
     service = load_portainer_compose()["services"]["portainer"]
 
-    assert service["image"] == "portainer/portainer-ce:lts"
+    assert service["image"] == "portainer/portainer-ce:2.45.6"
     assert service["command"] == [
         "--http-enabled",
         "--admin-password-file=/run/secrets/portainer-admin-password",

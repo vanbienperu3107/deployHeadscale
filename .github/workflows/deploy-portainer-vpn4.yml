@@ -162,7 +162,7 @@ jobs:
             PROXY_JSON=$($SUDO docker network inspect portainer_proxy --format '{{json .Containers}}')
             PROXY_OK=$(PROXY_JSON="$PROXY_JSON" python3 -c 'import json, os; expected={"caddy-edge", "portainer", "portainer-oauth2-proxy"}; actual={item["Name"] for item in json.loads(os.environ["PROXY_JSON"]).values()}; print(int(actual == expected))')
             test "$PROXY_OK" = "1"
-            echo "Portainer image: $($SUDO docker image inspect --format '{{index .RepoDigests 0}}' portainer/portainer-ce:lts 2>/dev/null || echo portainer/portainer-ce:lts)"
+            echo "Portainer image: $($SUDO docker image inspect --format '{{index .RepoDigests 0}}' portainer/portainer-ce:2.45.6 2>/dev/null || echo portainer/portainer-ce:2.45.6)"
             snapshot_non_portainer | $SUDO tee "$SNAPSHOT_AFTER" >/dev/null
             if ! $SUDO cmp -s "$SNAPSHOT_BEFORE" "$SNAPSHOT_AFTER"; then $SUDO diff -u "$SNAPSHOT_BEFORE" "$SNAPSHOT_AFTER" || true; exit 1; fi
         env:

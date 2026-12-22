@@ -15,7 +15,7 @@ name: portainer-vpn4
 
 services:
   portainer:
-    image: portainer/portainer-ce:lts
+    image: portainer/portainer-ce:2.45.6
     # --admin-password-file nhan PLAINTEXT (khac --admin-password: bcrypt hash).
     # Chi co tac dung khi tao admin lan dau; cac lan khoi dong sau bi bo qua,
     # nen deploy lai KHONG lam doi mat khau cua admin da ton tai.
@@ -23,6 +23,10 @@ services:
       - --http-enabled
       - --admin-password-file=/run/secrets/portainer-admin-password
     container_name: portainer
+    env_file:
+      # AGENT_SECRET chung voi portainer-agent tren miami-vpn, n8n, vpn2.
+      - path: secrets/agent.env
+        required: false
     restart: unless-stopped
     mem_limit: 256m
     volumes:
