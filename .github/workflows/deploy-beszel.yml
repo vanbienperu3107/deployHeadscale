@@ -1,5 +1,10 @@
 name: Deploy Beszel monitoring (vpn6 hub + agents vpn6/vpn4)
 
+# NGUNG TU 2026-12-19: hub chuyen sang miami (100.64.0.108, network host, nghe
+# 100.64.0.108:8090; ufw chi cho vpn6 100.64.0.7 va vpn4 100.64.0.4 vao 8090 vi
+# TRUSTED_AUTH_HEADER). memory-caddy vpn6 proxy status.hangocthanh.io.vn ->
+# 100.64.0.108:8090. Workflow bi chan o buoc dau (xem ben duoi).
+#
 # Giam sat tai nguyen 2 VPS tren 1 giao dien: https://status.hangocthanh.io.vn
 #   - Hub Beszel tai /opt/beszel (vpn6), join memory-stack_memnet de memory-caddy proxy toi "beszel:8090".
 #   - Agent vpn6: network_mode host + docker.sock ro; hub goi host.docker.internal:45876.
@@ -24,6 +29,11 @@ jobs:
       priv_b64: ${{ steps.gen.outputs.priv_b64 }}
       pub: ${{ steps.gen.outputs.pub }}
     steps:
+      - name: Da ngung - hub da chuyen sang miami
+        run: |
+          echo "::error::Hub Beszel da chuyen sang miami (100.64.0.108:8090, /opt/beszel, 2026-12-19). Workflow nay dung hub moi tren vpn6 va SINH KEY MOI cho agent vpn4 -> hub tren miami mat ket noi. Agent: miami, vpn6, vpn4, CT108 (/opt/beszel-agent)."
+          exit 1
+
       - name: ssh-keygen
         id: gen
         run: |

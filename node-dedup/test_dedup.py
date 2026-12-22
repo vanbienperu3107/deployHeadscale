@@ -7,7 +7,7 @@ import pytest
 
 import json
 
-from dedup import (aggregate_latency, init_db, init_latency_db,
+from dedup import (aggregate_latency, apply_action, dns_label, init_db, init_latency_db,
                    is_allowed_report_src, is_tailnet_ip,
                    latency_series, normalize, parse_pingresult,
                    peer_relay_from_status, pingable_nodes, plan_actions,
@@ -43,6 +43,37 @@ def test_single_suffixed_node_renamed():
     acts = plan_actions(nodes)
     assert any(a["action"] == "rename" and a["to"] == "itop" for a in acts)
     assert not any(a["action"] == "delete" for a in acts)
+
+
+def test_rename_target_is_dns_label_for_mac_style_hostname():
+    # Hostname Mac co dau cach + chu co dau: headscale tu choi rename nguyen van
+    # (truoc day dedup loi InvalidURL moi 30s va dung ca vong lap). Dich phai la
+    # DNS label giong given_name headscale tu sinh, de lan sau khong rename lai.
+    nodes = [mk("65", "MacBook Air của Thành", "macbook-air-ca-thnh", online=True, last=1)]
+    acts = plan_actions(nodes)
+    assert [a for a in acts if a["action"] == "rename"] == [
+        {"action": "rename", "id": "65", "from": "macbook-air-ca-thnh", "to": "MacBook-Air-ca-Thnh"}]
+
+
+def test_no_rename_when_given_name_already_matches_label():
+    # On dinh: given_name da bang label thi khong rename lai moi vong.
+    nodes = [mk("65", "MacBook Air của Thành", "MacBook-Air-ca-Thnh", online=True, last=1)]
+    assert plan_actions(nodes) == []
+
+
+def test_dns_label_matches_tailscale_rules():
+    assert dns_label("itop") == "itop"
+    assert dns_label("DESKTOP-C04VUNC") == "DESKTOP-C04VUNC"
+    assert dns_label("my_host.local") == "my-host"
+    assert dns_label(" -x y- ") == "x-y"
+    assert dns_label("ĐĐĐ") == ""
+    assert len(dns_label("a" * 80)) == 63
+
+
+def test_apply_rename_quotes_path():
+    with patch("dedup._api") as api:
+        apply_action({"action": "rename", "id": "7", "to": "a/b"})
+    api.assert_called_once_with("POST", "/api/v1/node/7/rename/a%2Fb")
 
 
 def test_clean_single_node_no_action():

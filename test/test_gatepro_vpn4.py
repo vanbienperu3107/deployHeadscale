@@ -1,4 +1,4 @@
-"""Contract cho workflow deploy GatePro (API vpn4, DB rieng tren vpn6, tailnet-only)."""
+"""Contract cho workflow deploy GatePro (API vpn4, DB rieng tren CT103, tailnet-only)."""
 
 import pathlib
 import re
@@ -30,15 +30,15 @@ def test_manual_and_serialized_with_vpn4_host():
     assert wf["concurrency"] == {"group": "deploy-vpn4-host", "cancel-in-progress": False}
 
 
-def test_vpn6_only_creates_isolated_role_and_database():
-    s = script_for("SSH_HOST_VPN6")["with"]["script"]
-    assert "CREATE ROLE gatepro LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE" in s
-    assert "CREATE DATABASE gatepro OWNER gatepro" in s
-    assert "truefalsefalsefalse" in s, "phai tu choi role gatepro co quyen bat thuong"
-    assert 'test "$OWNER" = "gatepro"' in s
-    assert not re.search(r"(?i)\b(DROP|GRANT)\s+(DATABASE|ALL|CONNECT|USAGE|SELECT|INSERT|UPDATE|DELETE)\b", s)
-    for shared in ("derp", "headscale", "opencode_remote"):
-        assert not re.search(rf"(?i)(ALTER|CREATE)\s+DATABASE\s+{shared}\b", s)
+def test_db_on_ct103_without_touching_vpn6():
+    # Tu 2026-12-19 DB gatepro nam tren CT103 (role/db/pg_hba da tao san). Deploy
+    # khong duoc dung lai duong ham SSH qua vpn6 hay sua derp-postgres cu: vpn6 dang
+    # bi rut dan, ghi vao do la ghi vao DB khong con ai doc.
+    assert not [s for s in ssh_steps() if "SSH_HOST_VPN6" in s["with"]["host"]]
+    s = script_for("SSH_HOST_VPN4")["with"]["script"]
+    assert '"TCP:172.31.250.33:5432"' in s
+    for old in ("autossh", "pgtunnel@", "172.21.0.2", "derp-postgres"):
+        assert old not in s
 
 
 def test_schema_only_from_image_and_runs_monitor():

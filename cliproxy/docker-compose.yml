@@ -96,39 +96,18 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Duong ham SSH toi Postgres tren vpn6, cho tinh nang lich su chat.
+  # Chuyen tiep TCP toi Postgres CT103 (DB derp, lich su chat).
   #
-  # Vi sao khong noi thang: derp-postgres chi lang nghe trong mang docker cua vpn6,
-  # khong phoi ra Internet — va dung vay. Khuon nay sao lai y het
-  # `opencode-pg-tunnel` da chay on dinh tren chinh may nay.
-  #
-  # Rang buoc da biet: user `pgtunnel` tren vpn6 co
-  # `permitopen="172.21.0.2:5432"`, tuc IP CONTAINER cua derp-postgres. Neu vpn6
-  # tao lai container do va IP doi, duong ham nay (va ca cua opencode) se gay —
-  # trieu chung la ket noi bi tu choi ngay tu vpn6, khong phai loi cau hinh ben nay.
-  # Duong ham di qua tailnet (100.64.0.7 = vpn6) thay vi IP public: tuyen public
-  # VN<->Peru hay rot va sshd vpn6 bi brute-force den muc MaxStartups throttling.
-  # HostKeyAlias giu known_hosts cu (khoa host y het). Quay lai IP public: dat
-  # PG_TUNNEL_HOST=45.119.87.220 trong .env roi compose up.
+  # Tu 2026-12-19 DB derp chuyen tu derp-postgres (vpn6) sang CT103
+  # (172.31.250.33). vpn4 toi duoc 172.31.250.0/24 qua route tailnet, nen khong
+  # can duong ham SSH qua vpn6 nua: socat chuyen thang, giu nguyen ten
+  # `cliproxy-pg-tunnel:5432` cho cac DSN dang dung. CT103 pg_hba cho
+  # derp/cliproxy_chat tu 172.31.250.1 (IP NAT cua subnet router).
   cliproxy-pg-tunnel:
-    image: ${PG_TUNNEL_IMAGE:-ghcr.io/vanbienperu3107/pg-tunnel:3bfbbdbacd678b599b04fff2d45ac7cfd164f94c}
+    image: alpine/socat:latest
     container_name: cliproxy-pg-tunnel
     restart: unless-stopped
-    command: >
-      autossh -M 0 -N
-      -o ServerAliveInterval=15
-      -o ServerAliveCountMax=3
-      -o ExitOnForwardFailure=yes
-      -o StrictHostKeyChecking=yes
-      -o UserKnownHostsFile=/keys/known_hosts
-      -o HostKeyAlias=45.119.87.220
-      -i /keys/pg_tunnel_key
-      -L 0.0.0.0:5432:${PG_REMOTE_HOST:-172.21.0.2}:5432
-      pgtunnel@${PG_TUNNEL_HOST:-100.64.0.7}
-    volumes:
-      # Khoa rieng cua stack nay. Workflow deploy bootstrap tu /opt/opencode/keys
-      # neu chua co, de khong phai dua them mot ban sao khoa rieng qua GitHub secrets.
-      - ./keys:/keys:ro
+    command: ["TCP-LISTEN:5432,fork,reuseaddr", "TCP:${PG_REMOTE_HOST:-172.31.250.33}:5432"]
     networks:
       - chatdb
     mem_limit: 64m

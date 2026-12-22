@@ -1,12 +1,15 @@
-name: Deploy GatePro (vpn4 API, vpn6 database, tailnet-only)
+name: Deploy GatePro (vpn4 API, CT103 database, tailnet-only)
 
-# GatePro API + MCP tren vpn4, DB rieng `gatepro` tren derp-postgres (vpn6).
+# GatePro API + MCP tren vpn4, DB rieng `gatepro` tren Postgres CT103 (172.31.250.33).
+# Tu 2026-12-19 DB chuyen tu derp-postgres (vpn6) sang CT103; role/database gatepro
+# da tao san tren CT103 (pg_hba: host gatepro gatepro 172.31.250.1/32), workflow
+# khong tao role nua.
 # - CHI chay bang tay. Dung chung lock deploy-vpn4-host.
 # - API chi bind IP tailnet cua vpn4 (khong Caddy/nginx/DNS/UFW).
 # - Schema do chinh image tao bang `gatepro db init` (khong viet SQL bang).
 # - Monitor tu gia han firewall: bat khi da co user GatePro (secrets) - da test ensure-open PASS.
-# - vpn4 ket noi DB qua duong ham SSH rieng (khuon cliproxy-pg-tunnel), vi
-#   derp-postgres chi nghe trong mang docker cua vpn6.
+# - vpn4 ket noi DB qua socat gatepro-pg-tunnel -> 172.31.250.33:5432 (route
+#   tailnet 172.31.250.0/24), khong con di vong qua vpn6.
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +29,6 @@ jobs:
       - name: Kiem tra secrets (khong in gia tri)
         env:
           A: ${{ secrets.SSH_HOST_VPN4 }}
-          B: ${{ secrets.SSH_HOST_VPN6 }}
           C: ${{ secrets.SSH_KEY }}
           D: ${{ secrets.GATEPRO_DB_PASSWORD }}
           E: ${{ secrets.GATEPRO_DB_SECRET_KEY }}
@@ -34,55 +36,8 @@ jobs:
           G: ${{ secrets.GATEPRO_DEPLOY_KEY }}
           DBPW: ${{ secrets.GATEPRO_DB_PASSWORD }}
         run: |
-          for v in A B C D E F G; do eval "x=\${$v}"; test -n "$x" || { echo "::error::thieu secret ($v)"; exit 1; }; done
+          for v in A C D E F G; do eval "x=\${$v}"; test -n "$x" || { echo "::error::thieu secret ($v)"; exit 1; }; done
           printf '%s' "$DBPW" | grep -Eq '^[A-Za-z0-9]{24,}$' || { echo "::error::GATEPRO_DB_PASSWORD phai la [A-Za-z0-9]{24,}"; exit 1; }
-
-      - name: vpn6 - tao role/database gatepro (khong dung DB khac)
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.SSH_HOST_VPN6 }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT || '22' }}
-          envs: GATEPRO_DB_PASSWORD
-          script_stop: false
-          command_timeout: 5m
-          script: |
-            set -eu
-            if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -n"; else SUDO=""; fi
-            P="$SUDO docker exec -i derp-postgres psql -v ON_ERROR_STOP=1 -U derp -d postgres -tA"
-            ROLE=$($P -c "SELECT count(*) FROM pg_roles WHERE rolname='gatepro'")
-            test "$ROLE" = "0" && $P -c "CREATE ROLE gatepro LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"
-            ATTR=$($P -c "SELECT rolcanlogin::text||rolsuper::text||rolcreatedb::text||rolcreaterole::text FROM pg_roles WHERE rolname='gatepro'")
-            test "$ATTR" = "truefalsefalsefalse" || { echo "::error::role gatepro co thuoc tinh bat thuong: $ATTR"; exit 1; }
-            $SUDO docker exec -i -e PW="$GATEPRO_DB_PASSWORD" derp-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U derp -d postgres -q -c "ALTER ROLE gatepro PASSWORD '"'"'$PW'"'"'"' >/dev/null
-            DB=$($P -c "SELECT count(*) FROM pg_database WHERE datname='gatepro'")
-            test "$DB" = "0" && $P -c "CREATE DATABASE gatepro OWNER gatepro"
-            OWNER=$($P -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='gatepro'")
-            test "$OWNER" = "gatepro" || { echo "::error::database gatepro thuoc owner $OWNER"; exit 1; }
-            # pg_hba phan quyen theo ROLE, khong REVOKE PUBLIC hay sua grant cua workload dang chay:
-            # gatepro chi duoc login database gatepro; bat ky database khac deu reject.
-            HBA=$($P -c "SHOW hba_file")
-            # Xoa cap rule cu (co the da bi chen sai thu tu o run truoc), roi chen
-            # rule allow CU THE truoc reject tong quat; pg_hba doc tu tren xuong.
-            $SUDO docker exec -i derp-postgres sh -c "sed -i '\|^host gatepro gatepro 0.0.0.0/0 scram-sha-256$|d;\|^host all gatepro 0.0.0.0/0 reject$|d' '$HBA'; sed -i '1i host gatepro gatepro 0.0.0.0/0 scram-sha-256\nhost all gatepro 0.0.0.0/0 reject' '$HBA'"
-            $P -c "SELECT pg_reload_conf()" | grep -qx t
-            echo "role+db gatepro OK (owner=$OWNER; hba isolated)"
-            # Positive: gatepro vao duoc DB rieng (qua TCP, dung mat khau)
-            $SUDO docker exec -i -e PGPASSWORD="$GATEPRO_DB_PASSWORD" derp-postgres psql -h 127.0.0.1 -U gatepro -d gatepro -tAc "SELECT 'gatepro-login-ok'"
-            # Negative: bat ky database khac phai bi pg_hba reject; thanh cong la fail deploy.
-            DENIED=0
-            for d in $($P -c "SELECT datname FROM pg_database WHERE datallowconn AND datname NOT IN ('gatepro','template1','postgres')"); do
-              if $SUDO docker exec -i -e PGPASSWORD="$GATEPRO_DB_PASSWORD" derp-postgres psql -h 127.0.0.1 -U gatepro -d "$d" -tAc "SELECT 1" >/dev/null 2>&1; then
-                echo "::error::gatepro khong duoc phep ket noi $d"
-                exit 1
-              fi
-              DENIED=$((DENIED+1))
-            done
-            echo "so DB khac da bi tu choi gatepro: $DENIED"
-            echo "PG_CONTAINER_IP=$($SUDO docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' derp-postgres)"
-        env:
-          GATEPRO_DB_PASSWORD: ${{ secrets.GATEPRO_DB_PASSWORD }}
 
       - name: vpn4 - build + init schema + chay API (tailnet only)
         uses: appleboy/ssh-action@v1.2.0
@@ -138,13 +93,6 @@ jobs:
             echo "==> build image"
             $SUDO docker build -q -t "gatepro-client:$(printf %.7s "$HEAD")" -t gatepro-client:latest "$SRC"
 
-            echo "==> duong ham DB (khoa pgtunnel cua stack opencode)"
-            mkdir -p keys
-            test -s keys/pg_tunnel_key || $SUDO cp /opt/opencode/keys/pg_tunnel_key keys/pg_tunnel_key
-            test -s keys/known_hosts || $SUDO cp /opt/opencode/keys/known_hosts keys/known_hosts
-            $SUDO chown "$(id -u):$(id -g)" keys/pg_tunnel_key keys/known_hosts
-            chmod 600 keys/pg_tunnel_key; chmod 644 keys/known_hosts
-
             echo "==> db.env + compose"
             umask 077
             # Fernet key duoc tao tren vpn4 de khong qua SSH/GitHub env (tranh mat padding).
@@ -158,11 +106,10 @@ jobs:
               'name: gatepro-vpn4' \
               'services:' \
               '  gatepro-pg-tunnel:' \
-              '    image: ghcr.io/vanbienperu3107/pg-tunnel:3bfbbdbacd678b599b04fff2d45ac7cfd164f94c' \
+              '    image: alpine/socat:latest' \
               '    container_name: gatepro-pg-tunnel' \
               '    restart: unless-stopped' \
-              '    command: autossh -M 0 -N -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/keys/known_hosts -o HostKeyAlias=45.119.87.220 -i /keys/pg_tunnel_key -L 0.0.0.0:5432:172.21.0.2:5432 pgtunnel@100.64.0.7' \
-               '    volumes: ["./keys:/keys:ro"]' \
+              '    command: ["TCP-LISTEN:5432,fork,reuseaddr", "TCP:172.31.250.33:5432"]' \
                "    ports: [\"$VPN4_TS_IP:5433:5432\"]" \
                '    mem_limit: 64m' \
                '  gatepro:' \

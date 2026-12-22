@@ -1,12 +1,11 @@
 name: Deploy
 
-# Chạy tự động SAU KHI workflow "CI" hoàn tất thành công trên nhánh main.
-# Có thể bấm chạy tay qua tab Actions (workflow_dispatch).
+# NGUNG TU 2026-12-19: stack headscale (headscale, headplane, oauth2-proxy,
+# collector, node-dedup) da chuyen tu vpn6 (vpn2) sang vpn4 (/opt/headscale va
+# /opt/headscale-addons), DB sang CT103. Workflow nay van deploy layout cu len vpn6
+# -> se dung lai mot headscale thu hai tren cung DB. Da bo trigger tu dong sau CI;
+# chay tay cung bi chan o buoc dau cho toi khi viet lai cho vpn4.
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       branch:
@@ -30,6 +29,11 @@ jobs:
     # Chỉ deploy khi CI pass (hoặc khi bấm chạy tay).
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
+      - name: Da ngung - stack da chuyen sang vpn4
+        run: |
+          echo "::error::Stack headscale da chuyen sang vpn4 tu 2026-12-19 (/opt/headscale, /opt/headscale-addons). Workflow nay deploy layout cu len vpn6 va se chay headscale thu hai tren cung DB."
+          exit 1
+
       - name: SSH vào VPS và deploy
         uses: appleboy/ssh-action@v1.2.0
         with:
